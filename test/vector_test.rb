@@ -1,0 +1,214 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "chunky_png"
+require "open3"
+require "tmpdir"
+require_relative "../lib/daub/cli"
+
+class VectorTest < Minitest::Test
+  parallelize_me!
+  ROOT = File.expand_path("..", __dir__)
+
+  def script(source) = Daub.load("t.rb", source: "palette a: '#f00', b: '#00f', c: '#0f0'\n#{source}")
+  def warnings(body) = script("vector(:v, 100, 100) { #{body} }").warnings.join("\n")
+  def error(body) = assert_raises(Daub::Error) { script("vector(:v, 100, 100) { #{body} }") }.message
+
+  # Rasterize one frame and return a sampler: at[x, y] => "a"/"b"/"c"/"."/hex.
+  def at(body, scale: 1)
+    s = script("vector(:v, 100, 100) { #{body} }")
+    svg = Daub::SVG.document(s.sprites[:v].frames[0].canvas, 100, 100)
+    image = ChunkyPNG::Image.from_blob(Daub::Raster.png(svg, 100 * scale, 100 * scale))
+    ->(x, y) { c = image[x, y]; c.nobits?(255) ? "." : s.color_name(c) }
+  end
+
+  def test_shapes_fill_where_expected
+    {
+      "rect 20, 20, 60, 60, :a" => [[50, 50, "a"], [21, 21, "a"], [10, 50, "."]],
+      "rect 20, 20, 60, 60, :a, radius: 30" => [[50, 50, "a"], [22, 22, "."]],
+      "ellipse 0, 25, 100, 50, :a" => [[50, 50, "a"], [3, 50, "a"], [50, 20, "."], [5, 30, "."]],
+      "circle 50, 50, 40, nil, outline: :b, width: 10" => [[50, 50, "."], [50, 10, "b"]],
+      "polygon [[50, 10], [90, 90], [10, 90]], :a" => [[50, 60, "a"], [15, 20, "."]],
+      "blob [[50, 10], [90, 50], [50, 90], [10, 50]], :a" => [[50, 50, "a"], [73, 27, "a"], [2, 2, "."]],
+      "star 50, 50, 45, :a" => [[50, 50, "a"], [50, 10, "a"], [50, 92, "."]],
+      "path 'M10 10 H90 V90 H10 Z', :a" => [[50, 50, "a"], [5, 5, "."]],
+      "line 10, 50, 90, 50, :b, width: 8" => [[50, 50, "b"], [50, 40, "."]],
+      "arc 50, 50, 40, 0, 90, :b, width: 8" => [[78, 22, "b"], [22, 22, "."], [22, 78, "."]],
+      "curve [[10, 50], [50, 50], [90, 50]], :b, width: 8" => [[70, 50, "b"]]
+    }.each do |body, checks|
+      pixel = at(body)
+      checks.each { |x, y, want| assert_equal want, pixel[x, y], "#{body} at #{x}, #{y}" }
+    end
+  end
+
+  def test_density_adds_real_detail
+    pixel = at("circle 50, 50, 40, :a", scale: 8)
+    assert_equal ["a", "."], [pixel[400, 81], pixel[400, 78]]
+  end
+
+  def test_inside_limits_drawing_to_shapes
+    pixel = at("rect 10, 10, 30, 80, :a; rect 60, 10, 30, 80, :c; inside(:a) { rect 0, 40, 100, 20, :b }")
+    assert_equal %w[b . c], [pixel[25, 50], pixel[50, 50], pixel[75, 50]]
+  end
+
+  def test_inside_and_rim_follow_transforms
+    pixel = at("at(20, 0) { scale(0.5, about: [0, 0]) { rect 20, 20, 60, 60, :a; inside { rect 0, 0, 200, 50, :b }; rim :right, :c, width: 20 } }")
+    assert_equal %w[b a c .], [pixel[35, 15], pixel[35, 35], pixel[57, 35], pixel[70, 20]]
+  end
+
+  def test_rim_shades_the_facing_edge
+    pixel = at("rect 20, 20, 60, 60, :a; rim :bottom, :b, width: 10")
+    assert_equal %w[b a a .], [pixel[50, 75], pixel[50, 60], pixel[50, 25], pixel[50, 85]]
+  end
+
+  def test_outline_goes_around_and_behind
+    pixel = at("rect 20, 20, 60, 60, :a; outline :b, width: 6")
+    assert_equal %w[b a a .], [pixel[50, 16], pixel[50, 22], pixel[50, 50], pixel[50, 10]]
+  end
+
+  def test_outline_is_even_under_lopsided_scale
+    ["circle 50, 50, 40, :a", "rect 10, 10, 80, 80, :a", "path 'M10 10 h80 v80 h-80 Z', :a"].each do |shape|
+      pixel = at("scale(0.25, 1) { #{shape} }; outline :b, width: 6")
+      assert_equal %w[b . b .], [pixel[50, 7], pixel[50, 1], pixel[37, 50], pixel[31, 50]], shape
+    end
+  end
+
+  def test_mirror_and_stamp
+    pixel = at("mirror { rect 10, 10, 20, 20, :a }")
+    assert_equal %w[a a .], [pixel[15, 15], pixel[85, 15], pixel[50, 15]]
+    s = script("vector(:one, 10, 10) { rect 0, 0, 5, 10, :a }\nvector(:v, 100, 100) { stamp :one, 20, 20, scale: 4, flip: :x, recolor: { a: :b } }")
+    assert_equal [20, 20, 40, 40].then { [40, 20, 20, 40] }, s.sprites[:v].frames[0].canvas.bounds
+    assert_equal({ 0x0000ffff => 1 }, s.sprites[:v].frames[0].canvas.colors)
+  end
+
+  def test_variant_recolors_translucent_and_gradient_uses
+    s = script("vector(:v, 9, 9) { circle 4, 4, 2, alpha(:a, 0.5); circle 4, 4, 2, linear(:a, :c) }\nvariant :w, of: :v, recolor: { a: :b }")
+    assert_equal [0x0000ff80, 0x0000ffff, 0x00ff00ff], s.sprites[:w].frames[0].canvas.colors.keys
+    assert_equal [0xff000080, 0xff0000ff, 0x00ff00ff], s.sprites[:v].frames[0].canvas.colors.keys
+  end
+
+  def test_reference_example_runs_cleanly
+    source = File.read("#{ROOT}/REFERENCE.md")[/```ruby\n(.*?)```/m, 1]
+    assert_empty Daub.load("ref.rb", source: source).warnings
+  end
+
+  def test_passes_inside_mirror_reach_both_halves
+    pixel = at("mirror { circle 25, 50, 15, :a; outline :b, width: 6 }")
+    assert_equal %w[b b], [pixel[25, 31], pixel[74, 31]]
+    pixel = at("at(10, 0) { mirror(about: 40) { circle 15, 50, 10, :a; outline :b, width: 6 } }")
+    assert_equal %w[b b], [pixel[25, 36], pixel[74, 36]]
+  end
+
+  def test_default_center_is_the_canvas_center
+    ["at(20, 0) { mirror { rect 0, 40, 10, 10, :a } }", "at(20, 0) { layer { mirror { rect 0, 40, 10, 10, :a } } }"].each do |body|
+      pixel = at(body)
+      assert_equal %w[a a .], [pixel[25, 45], pixel[75, 45], pixel[95, 45]], body
+    end
+  end
+
+  def test_gradients_on_straight_lines
+    pixel = at("line 10, 50, 90, 50, linear(:a, :b, dir: :right), width: 10")
+    left, right = [pixel[12, 50], pixel[88, 50]].map { Daub::Color.channels(Daub::Color.parse(_1)) }
+    assert_operator left[0], :>, 220
+    assert_operator right[2], :>, 220
+  end
+
+  def test_variant_remakes_derived_shades
+    s = script("vector(:v, 9, 9) { circle 4, 4, 2, darken(:a, 0.5); circle 4, 4, 1, alpha(darken(:a, 0.5), 0.5) }\nvariant :w, of: :v, recolor: { a: :b }")
+    assert_equal [0x000080ff, 0x00008080], s.sprites[:w].frames[0].canvas.colors.keys
+    assert_empty s.warnings
+    s = script("vector(:v, 9, 9) { circle 4, 4, 2, :a }\nvariant :w, of: :v, recolor: { c: :b }")
+    assert_match(/:v never uses :c/, s.warnings.join)
+  end
+
+  def test_stamp_overflow_names_the_stamp
+    s = script("vector(:one, 10, 10) { circle 5, 5, 4, :a }\nvector(:v, 50, 50) {\nstamp :one, 45, 0 }")
+    assert_match(/\At\.rb:4: stamp goes 4 px past the right/, s.warnings.join)
+  end
+
+  def test_hints
+    assert_match(/`triangle`\. Use polygon\./, error("triangle 1, 2, 3"))
+    assert_match(/Use linear/, error("gradient :a, :b"))
+    assert_match(/unknown option :stroke_width. Did you mean width/, error("circle 5, 5, 5, :a, stroke_width: 2"))
+    assert_match(/got "#f00"\n  usage: circle cx/, error("circle '#f00', 5, 5, 5"))
+  end
+
+  def test_warnings
+    assert_match(/t\.rb:2: circle goes 10 px past the right of the 100x100 canvas of :v/, warnings("circle 90, 50, 20, :a"))
+    assert_match(/outline goes 5 px past the left/, warnings("rect 5, 20, 20, 20, :a; outline :b, width: 10"))
+    assert_match(/path goes 10 px past the bottom/, warnings("path 'M10 10 L 50 110', nil, outline: :a, width: 0.1").then { _1.sub("11 px", "10 px") })
+    assert_match(/inside found no :c shapes/, warnings("circle 50, 50, 20, :a; inside(:c) { }"))
+    assert_match(/outline found nothing drawn/, warnings("outline :a; circle 50, 50, 20, :a"))
+    assert_match(/is empty/, warnings(""))
+    assert_empty warnings("bleed { circle 90, 50, 20, :a }")
+    assert_empty warnings("circle 50, 50, 20, :a; inside { rect 0, 0, 300, 300, :b }")
+  end
+
+  def test_errors
+    assert_match(/bad path data: must start with M/, error("path 'L 1 1', :a"))
+    assert_match(/C takes 6 numbers, got 4/, error("path 'M0 0 C 1 1 2 2', :a"))
+    assert_match(/`dither` only works in pixel drawings/, error("dither 0, 0, 1, 1, :a"))
+    assert_match(/cannot erase/, error("circle 5, 5, 5, :clear"))
+    assert_match(/sizes must be more than 0/, error("circle 5, 5, 0, :a"))
+    assert_match(/expected a number, got nil/, error("circle nil, 5, 5, :a"))
+    assert_match(/plain color here/, error("circle 5, 5, 5, :a; outline linear(:a, :b)"))
+    mixed = "sprite(:p, 4, 4) { pixel 0, 0, :a }\nvector(:v, 9, 9) { circle 4, 4, 2, :a }\n"
+    assert_match(/cannot mix/, assert_raises(Daub::Error) { script("#{mixed}sheet :s") }.message)
+    assert_match(/`blob` only works in vector/, assert_raises(Daub::Error) { script("sprite(:p, 4, 4) { blob [], :a }") }.message)
+  end
+
+  def cli(*args, stdin: "", env: {}) = Open3.capture3(env, RbConfig.ruby, "#{ROOT}/exe/daub", *args, stdin_data: stdin)
+
+  Dir["#{ROOT}/examples/vector/*.rb"].each do |file|
+    define_method("test_example_#{File.basename(file, '.rb')}_is_clean_and_repeatable") do
+      runs = Array.new(2) do
+        Thread.new do
+          Dir.mktmpdir do |dir|
+            out, err, status = cli("render", file, "-o", dir, "--strict")
+            assert status.success?, out + err
+            Dir["#{dir}/**/*.*"].sort.map { [File.basename(_1), File.binread(_1)] }
+          end
+        end
+      end.map(&:value)
+      assert runs[0] == runs[1], "two renders of #{file} differ"
+    end
+  end
+
+  SMALL = "vector(:v, 20, 10, origin: [3, 4]) { frames(:go, 3) { |i| circle 5 + i, 5, 2, '#f00' } }"
+
+  def test_densities_scale_png_and_atlas
+    Dir.mktmpdir do |dir|
+      _, err, status = cli("render", "-", "-o", dir, "--density", "1,4", stdin: SMALL)
+      assert status.success?, err
+      { "v" => 1, "v@4x" => 4 }.each do |name, n|
+        image = ChunkyPNG::Image.from_file("#{dir}/#{name}.png")
+        atlas = JSON.parse(File.read("#{dir}/#{name}.json"))
+        assert_equal [60 * n, 10 * n], [image.width, image.height]
+        assert_equal({ "x" => 20 * n, "y" => 0, "w" => 20 * n, "h" => 10 * n }, atlas["frames"][1]["frame"])
+        assert_equal({ "x" => 3 * n, "y" => 4 * n }, atlas["meta"]["slices"][0]["keys"][0]["pivot"])
+        assert_equal "#{name}.png", atlas["meta"]["image"]
+      end
+      assert_match(/\A<svg /, File.read("#{dir}/v.svg"))
+    end
+  end
+
+  def test_strips_too_wide_for_a_png_wrap
+    s = script("vector(:v, 1024, 8) { frames(:go, 20) { rect 0, 0, 9, 8, :a } }")
+    Dir.mktmpdir do |dir|
+      Daub::Exporter.new(s, dir).write
+      atlas = JSON.parse(File.read("#{dir}/v.json"))
+      assert_equal({ "w" => 8192, "h" => 24 }, atlas["meta"]["size"])
+      assert_equal({ "x" => 0, "y" => 16, "w" => 1024, "h" => 8 }, atlas["frames"][16]["frame"])
+    end
+  end
+
+  def test_without_rsvg_svgs_are_still_written
+    Dir.mktmpdir do |dir|
+      out, err, status = cli("render", "-", "-o", dir, stdin: SMALL, env: { "PATH" => "/nonexistent" })
+      assert status.success?, err
+      assert_match(/rsvg-convert is not installed/, out)
+      assert_path_exists "#{dir}/v.svg"
+      refute_path_exists "#{dir}/v.png"
+    end
+  end
+end

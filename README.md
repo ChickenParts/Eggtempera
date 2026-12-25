@@ -1,0 +1,22 @@
+# Daub
+
+A Ruby DSL that lets agents draw game assets: high-resolution vector art (SVG, and PNG at any density) and pixel art.
+Both get animations, palette swaps and sprite sheets. No gem dependencies; PNGs of vectors need `rsvg-convert`
+(`librsvg2-bin` on Debian and Ubuntu).
+
+```
+exe/daub render examples/vector/items.rb -o out --density 1,2
+exe/daub docs        # the full DSL reference, REFERENCE.md
+rake                 # tests
+```
+
+What makes it suit agents:
+
+- **They can see their work.** Each sprite gets an enlarged preview with rulers, and `daub show` prints it as SVG or text.
+- **Mistakes explain themselves.** Errors give the line, the usage and the closest valid name. Clipped drawing is reported.
+- **Output is repeatable.** The same script gives the same pixels.
+- **Output is game-shaped.** SVG and PNG strips or packed sheets, with Aseprite-style JSON holding frames, durations, tags and pivots.
+
+Scripts are ordinary Ruby and are **not sandboxed**. Run untrusted ones in a container.
+
+To set an agent up, tell it: "Run `daub docs`, write a script, render it, and look at the preview before finishing."

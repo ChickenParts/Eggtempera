@@ -1,0 +1,165 @@
+# frozen_string_literal: true
+
+module Daub
+  Sheet = Struct.new(:name, :sprites, :padding)
+
+  # `self` at the top level of a script file.
+  class Script
+    include Verbs
+
+    attr_reader :path, :derived, :colors, :parts, :sprites, :sheets
+
+    def initialize(path)
+      @path = path
+      @colors = {}
+      @derived = {}
+      @parts = {}
+      @sprites = {}
+      @sheets = {}
+      @notes = []
+      @clips = {}
+      @expected = {}
+      @overflows = {}
+    end
+
+    def run(source)
+      stage.instance_eval(source, path, 1)
+      fail!("script defines no drawings. Add: vector :name, 512, 512 do ... end") if sprites.empty?
+      self
+    end
+
+    verb "palette :builtin   or   palette name: \"#rrggbb\", ...", def palette(builtin = nil, **custom)
+      if builtin
+        choose(builtin, Color::BUILTIN.keys)
+        custom = Color::BUILTIN[builtin].merge(custom)
+      end
+      custom.each { |name, color| @colors[name.to_sym] = rgba(color) }
+    end
+
+    verb "ramp :name, \"#rrggbb\"", def ramp(name, color)
+      base = rgba(color)
+      dark, light = Color.ramp(base)
+      @colors.merge!("#{name}_dark": dark, "#{name}": base, "#{name}_light": light)
+    end
+
+    verb "sprite(name, width, height, origin: [w/2, h/2], fps: 8) { ... }",
+         def sprite(name, width, height, origin: nil, fps: 8, &block)
+           build(name, width, height, origin, fps, false, &block)
+         end
+
+    verb "vector(name, width, height, origin: [w/2, h/2], fps: 8) { ... }",
+         def vector(name, width, height, origin: nil, fps: 8, &block)
+           build(name, width, height, origin, fps, false, VectorPainter, 4096, &block)
+         end
+
+    verb "tile(name, size, fps: 8) { ... }", def tile(name, size, fps: 8, &block)
+      build(name, size, size, [0, 0], fps, true, &block)
+    end
+
+    verb "variant name, of: sprite, recolor: { from => to }", def variant(name, of:, recolor:)
+      claim(name)
+      source = find_sprite(of) { |message| fail!("variant: #{message}") }
+      swap = swaps(recolor)
+      used = source.frames.flat_map { _1.canvas.colors.keys }.flat_map { [_1, _1 | 255] }
+      recolor.each_key do |from|
+        c = rgba(from)
+        next if used.include?(c) || derived.each_value.any? { |inputs, _make| inputs.include?(c) }
+
+        note("#{site}: variant: #{of.inspect} never uses #{from.inspect}, so recoloring it does nothing")
+      end
+      copy = source.dup
+      copy.name = name
+      copy.frames = source.frames.map do |f|
+        Frame.new(f.canvas.recolor(swap), f.tag, f.ms)
+      end
+      @sprites[name] = copy
+    end
+
+    verb "part(name) { |args| ... }", def part(name, &block)
+      fail!("part: #{name.inspect} is already a verb or Ruby method, pick another name") if [Painter, VectorPainter].any? { _1.word?(name) } || Stage.method_defined?(name) || Stage.private_method_defined?(name)
+      @parts[name] = block
+    end
+
+    verb "sheet name, [sprite, ...], padding: 1", def sheet(name, names = nil, padding: 1)
+      claim(name)
+      pad = int(padding)
+      fail!("sheet: padding must be 0 or more") if pad.negative?
+      list = (names || sprites.keys).map { |n| find_sprite(n) { |message| fail!("sheet: #{message}") } }
+      fail!("sheet: no sprites to pack yet. Put sheet after the sprites") if list.empty?
+      fail!("sheet: cannot mix pixel and vector drawings. Make one sheet of each") if list.map { !!_1.vector }.uniq.size > 1
+      @sheets[name] = Sheet.new(name, list, pad)
+    end
+
+    def find_sprite(name)
+      sprites[name] || yield("unknown sprite #{name.inspect}.#{Daub.suggest(name, sprites.keys)} " \
+                             "Defined so far: #{sprites.empty? ? 'none' : sprites.keys.map(&:inspect).join(' ')}")
+    end
+
+    def note(message) = @notes << message
+
+    def expect(sprite, site, verb, problem, ok)
+      key = [sprite, site, verb, problem]
+      @expected[key] ||= ok
+    end
+
+    # Off-canvas drawing, merged per call site so animation loops report once.
+    def clipped(sprite, call, site, width, height)
+      entry = (@clips[[sprite, call.name, site]] ||= { clipped: 0, drawn: 0, calls: 0, size: "#{width}x#{height}" })
+      entry[:clipped] += call.clipped
+      entry[:drawn] += call.drawn
+      entry[:calls] += 1
+    end
+
+    # Vector shapes past the edge: keep the worst distance per side.
+    def overflow(sprite, site, over, width, height)
+      entry = (@overflows[[sprite, site, "#{width}x#{height}"]] ||= {})
+      entry.merge!(over) { |_, a, b| [a, b].max }
+    end
+
+    def warnings
+      misses = @expected.reject { |_, ok| ok }.keys.map { |sprite, site, verb, problem| "#{site}: #{verb} #{problem} (in #{sprite.inspect})" }
+      spills = @overflows.map do |(sprite, site, size), over|
+        "#{site} goes #{over.map { |side, by| "#{by.ceil} px past the #{side}" }.join(', ')} of the #{size} canvas of " \
+          "#{sprite.inspect} (wrap in `bleed { }` if intended)"
+      end
+      @notes + misses + spills + @clips.map do |(sprite, verb, site), e|
+        times = e[:calls] > 1 ? " over #{e[:calls]} calls" : ""
+        "#{site}: #{verb} put #{e[:clipped]} of #{e[:drawn]} px outside the #{e[:size]} canvas of " \
+          "#{sprite.inspect}#{times} (wrap in `bleed { }` if intended)"
+      end
+    end
+
+    def color_name(rgba) = colors.key(rgba)&.to_s || Color.hex(rgba)
+
+    private
+
+    def script = self
+
+    def build(name, width, height, origin, fps, tile, painter = Painter, limit = 1024, &block)
+      claim(name)
+      w = size(width, limit)
+      h = size(height, limit)
+      ox, oy = origin || [w / 2, h / 2]
+      origin = ints(ox, oy)
+      frames = painter.new(self, name, w, h, fps: fps, tile: tile).paint_sprite(&block)
+      frames.each_with_index do |f, i|
+        note("#{site}: frame #{i} of #{name.inspect} is empty") if f.canvas.empty?
+      end
+      @sprites[name] = Sprite.new(name: name, width: w, height: h, origin: origin, frames: frames, tile: tile,
+                                   vector: painter == VectorPainter)
+    end
+
+    # Names become file names.
+    def claim(name)
+      fail!("name must be a symbol like :red_slime, got #{name.inspect}") unless name.is_a?(Symbol) && name.match?(/\A\w+\z/)
+      fail!("#{name.inspect} is already defined") if sprites.key?(name) || sheets.key?(name)
+    end
+
+    def unknown(name, *, **)
+      known = self.class.verbs.keys
+      hint = [Painter, VectorPainter].any? { _1.word?(name) } ? " `#{name}` only works inside a sprite, tile, vector or part block." : ""
+      fail!("unknown verb or variable `#{name}`.#{hint}#{Daub.suggest(name, known)} Top-level verbs: #{known.join(' ')}")
+    end
+
+  end
+end
