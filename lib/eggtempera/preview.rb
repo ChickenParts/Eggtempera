@@ -83,11 +83,14 @@ module Eggtempera
       w = @sprite.width * @scale
       h = @sprite.height * @scale
       frames = @sprite.frames
-      columns = (1500 / (w + MARGIN)).floor.clamp(1, frames.size)
+      count = frames.size + (@sprite.tile ? 1 : 0)
+      columns = (1500 / (w + MARGIN)).floor.clamp(1, count)
       width = (columns * (w + MARGIN) + MARGIN).ceil
-      height = (frames.size.ceildiv(columns) * (h + MARGIN * 2)).ceil
-      cells = frames.each_with_index.map do |f, i|
-        Group.new(cell(f, i, picture[f]), matrix: [@scale, 0, 0, @scale, MARGIN + i % columns * (w + MARGIN), MARGIN + i / columns * (h + MARGIN * 2)])
+      height = (count.ceildiv(columns) * (h + MARGIN * 2)).ceil
+      contents = frames.each_with_index.map { |f, i| cell(f, i, picture[f]) }
+      contents << repeated(picture[frames.first]) if @sprite.tile
+      cells = contents.each_with_index.map do |content, i|
+        Group.new(content, matrix: [@scale, 0, 0, @scale, MARGIN + i % columns * (w + MARGIN), MARGIN + i / columns * (h + MARGIN * 2)])
       end
       # Filter and mask regions are sized from the document, so make sure they cover a sprite.
       root = Group.new([box(0, 0, width, height, Preview::BG), *cells])
@@ -109,6 +112,14 @@ module Eggtempera
       edge = [[Leaf.new(tag: :rect, attrs: { x: 0, y: 0, width: w, height: h }), Matrix::IDENTITY]]
       content = [box(0, 0, w, h, Preview::LIGHT), path(squares.join, Preview::DARK), picture]
       [Group.new(content, clip: edge), *rulers(w, h), label("#{index} #{frame.tag}".strip, 0, h + 8 / @scale, 2)]
+    end
+
+    # The first frame three by three, to check the seams.
+    def repeated(picture)
+      w = @sprite.width
+      h = @sprite.height
+      copies = Array.new(9) { |i| Group.new([picture], matrix: [1 / 3.0, 0, 0, 1 / 3.0, i % 3 * w / 3.0, i / 3 * h / 3.0]) }
+      [box(0, 0, w, h, Preview::LIGHT), *copies, label("3X3", 0, h + 8 / @scale, 2)]
     end
 
     def rulers(w, h)

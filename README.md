@@ -15,7 +15,8 @@ What makes it suit agents:
 - **They can see their work.** Each sprite gets an enlarged preview with rulers, and `tempera show` prints it as SVG or text.
 - **Mistakes explain themselves.** Errors give the line, the usage and the closest valid name. Clipped drawing is reported.
 - **Output is repeatable.** The same script gives the same pixels.
-- **Output is game-shaped.** SVG and PNG strips or packed sheets, with Aseprite-style JSON holding frames, durations, tags and pivots.
+- **Output is game-shaped.** SVG and PNG strips or packed sheets, with Aseprite-style JSON holding frames, durations, tags and pivots,
+  plus one JSON5 file per render with sizes, origins, world scale and your own values.
 
 Scripts are ordinary Ruby and are **not sandboxed**. Run untrusted ones in a container.
 

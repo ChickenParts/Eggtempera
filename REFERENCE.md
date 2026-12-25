@@ -46,11 +46,12 @@ PNGs of vectors need `rsvg-convert`; without it you get SVG only.
 |---|---|
 | `palette :builtin   or   palette name: "#rrggbb", ...` | Builtins below. Repeated calls merge. |
 | `ramp :name, "#rrggbb"` | Hue-shifted `:name_dark`, `:name`, `:name_light`. |
-| `sprite(name, width, height, origin: [w/2, h/2], fps: 8) { ... }` | Pixel art. `origin` is exported as the pivot. |
-| `vector(name, width, height, origin: [w/2, h/2], fps: 8) { ... }` | High-resolution drawing, exported as SVG and PNG. |
-| `tile(name, size, fps: 8) { ... }` | All drawing, `outline` and `rim` included, wraps around the edges, so it is seamless. Pivot is (0, 0). |
-| `variant name, of: sprite, recolor: { from => to }` | Palette swap of every frame, including gradients and shades made from a swapped color with `alpha`, `darken`, `lighten` or `mix`. `ramp` shades are separate colors: map each one. |
-| `part(name) { \|args\| ... }` | Reusable drawing. Call it like a verb: `eye 3, 4`. |
+| `px_per_unit number` | World scale for the whole script, e.g. pixels per meter. Written to the metadata; drawing is unaffected. |
+| `sprite(name, width, height, origin: [w/2, h/2], fps: 8, px_per_unit: nil, meta: {}) { ... }` | Pixel art. `origin` is exported as the pivot. `px_per_unit:` overrides the script's. `meta:` is your own data: numbers, strings, true/false. |
+| `vector(name, width, height, origin: [w/2, h/2], fps: 8, tile: false, px_per_unit: nil, meta: {}) { ... }` | High-resolution drawing, exported as SVG and PNG. `tile: true` makes it seamless: shapes, passes and shadows wrap around the edges, and the pivot is (0, 0) unless given. |
+| `tile(name, size, fps: 8, px_per_unit: nil, meta: {}) { ... }` | Pixel art. All drawing, `outline` and `rim` included, wraps around the edges, so it is seamless. Pivot is (0, 0). |
+| `variant name, of: sprite, recolor: { from => to }, meta: {}` | Palette swap of every frame, including gradients and shades made from a swapped color with `alpha`, `darken`, `lighten` or `mix`. `ramp` shades are separate colors: map each one. |
+| `part(name) { \|args\| ... }` | Reusable drawing. Call it like a verb: `eye 3, 4`. Arguments can have defaults: `{ \|x, y, r = 5, color: :ink\| ... }`. |
 | `sheet name, [sprite, ...], padding: 1` | Packs sprites into one PNG + JSON. No list = all so far. Packed in order; one sprite's frames share a row. Pixel and vector drawings need separate sheets. |
 
 Builtin palettes:
@@ -196,6 +197,19 @@ Pixel only: `text_width(string)`.
 - `out/NAME.json`: Aseprite-style atlas. `frames[]` has `filename` (`coin_0`), `frame` {x, y, w, h} and `duration` in ms;
   `meta.frameTags` has the tags (`spin`, or `coin_spin` in a sheet of several sprites); `meta.slices` has the pivots.
   The PNG is the safe choice for engines. The SVG uses clip paths, masks and blur filters (from `inside`, `rim`,
-  `shadow`, `soft:`), which browsers handle but simpler SVG importers may not.
+  `shadow`, `soft:`), which browsers handle but simpler SVG importers may not. For tiles with blurs always use the PNG:
+  some renderers fade blurs at the edge of an SVG, which shows as a seam.
 - `out/NAME@2x.png` and `.json`: with `--density 1,2`, vectors only. The JSON is scaled to match.
+- `out/SCRIPT.json5`: one file for the whole render, named after the script, made for game loaders. In 1x pixels:
+
+  ```json5
+  { sprites: { boxcar: {
+    images: { "1": "boxcar.png", "2": "boxcar@2x.png" },     // by density: multiply the numbers below by it
+    w: 340, h: 176, origin_x: 170, origin_y: 160,             // w and h are of one frame
+    px_per_unit: 20,                                          // if declared
+    tile: true,                                               // tiles only
+    frames: [{ x: 0, y: 0, ms: 125 }], tags: { roll: { first: 0, last: 3 } },   // only with 2 or more frames
+    meta: { axles: 4 },                                       // if declared
+  } } }
+  ```
 - `out/preview/NAME.png`: for looking at only. Not a game asset.

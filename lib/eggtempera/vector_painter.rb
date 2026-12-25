@@ -146,8 +146,8 @@ module Eggtempera
 
       shift = Matrix.multiply(Matrix.multiply(back, Matrix.translate(-dx * width, -dy * width)), @local)
       cover = Leaf.new(tag: :rect, attrs: { x: -@width, y: -@height, width: @width * 3, height: @height * 3 },
-                       fill: solid(color), bleed: true)
-      shade = Group.new([Group.new([cover], matrix: back)], role: :shade, clip: shapes,
+                       fill: solid(color), bleed: true, everywhere: true)
+      shade = Group.new([Group.new([cover], matrix: Matrix.invert(Matrix.multiply(@base, @local)))], role: :shade, clip: shapes,
                                                             cut: shapes.map { |l, m| [l, Matrix.multiply(shift, m)] }, soft: soft)
       @canvas.children << shade
     end
@@ -261,6 +261,8 @@ module Eggtempera
 
     # Shapes poking out of the canvas, one report per line and part call.
     def end_frame
+      return @canvas = @canvas.wrapped(@width, @height, Matrix::IDENTITY, @canvas.reach + 1) if @tile
+
       @canvas.leaves([:shade]).each do |leaf, m|
         next if leaf.bleed || !(box = Group.box(leaf, m))
 

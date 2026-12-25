@@ -130,6 +130,15 @@ class PixelTest < Minitest::Test
     script("part(:shape) { @canvas = 1; pixel 0, 0, :a }; sprite(:s, 4, 4) { @frames = 2; shape }")
   end
 
+  def test_part_defaults
+    s = script("part(:dot) { |x, y = 1, *more, color: :a| pixel x, y, color }\nsprite(:s, 2, 2) { dot 0; dot 1, 0, color: :b }")
+    assert_equal [".b", "a."], s.sprites[:s].frames[0].canvas.px.map { _1.zero? ? "." : s.color_name(_1) }.each_slice(2).map(&:join)
+    # One array argument must not be spread over the parameters.
+    script("part(:trail) { |points, color = :a| polyline points, color }\nsprite(:s, 4, 4) { trail [[0, 0], [3, 3]] }")
+    assert_match(/dot: too many arguments \(got 3, max 2\)\n  usage: dot x, y = .../, error("part(:dot) { |x, y = 1| }\nsprite(:s, 2, 2) { dot 1, 2, 3 }"))
+    assert_match(/dot: unknown option :colr/, error("part(:dot) { |x, color: :a| }\nsprite(:s, 2, 2) { dot 1, colr: :b }"))
+  end
+
   def test_errors_teach
     assert_match(/t\.rb:3: unknown verb or variable `recct`. Did you mean rect\?/, error("sprite :s, 4, 4 do\nrecct 1, 1\nend"))
     assert_match(/unknown color :aa. Did you mean a\?/, error("sprite(:s, 4, 4) { pixel 0, 0, :aa }"))

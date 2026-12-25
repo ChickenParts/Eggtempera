@@ -75,6 +75,7 @@ module Eggtempera
           puts "#{s[:name]}: #{s[:width]}x#{s[:height]}, #{s[:frames]} frame(s), #{s[:colors].size} colors -> #{s[:png] || s[:svg]}#{look(s)}"
         end
         result[:sheets].each { |s| puts "sheet #{s[:name]} -> #{s[:png] || s[:svg]}#{look(s)}" }
+        puts "metadata -> #{result[:metadata]}"
         result[:warnings].each { puts "warning: #{_1}" }
       end
       opts[:strict] && result[:warnings].any? ? 1 : 0

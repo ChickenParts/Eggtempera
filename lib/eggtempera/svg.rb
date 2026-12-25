@@ -45,7 +45,7 @@ module Eggtempera
   Gradient = Struct.new(:tag, :attrs, :stops)
 
   # One shape. `points` trace its edge (nil if unknown) and are used for bounds only.
-  Leaf = Struct.new(:tag, :attrs, :fill, :stroke, :width, :points, :text, :site, :bleed, keyword_init: true)
+  Leaf = Struct.new(:tag, :attrs, :fill, :stroke, :width, :points, :text, :site, :bleed, :everywhere, keyword_init: true)
 
   # role: nil for normal content, :outline / :shadow / :shade for passes, which
   # later passes treat differently. clip and cut are lists of [leaf, matrix].
@@ -88,6 +88,47 @@ module Eggtempera
     # A deep copy with the block applied to every leaf.
     def each_leaf_copy(&change)
       dup.tap { |g| g.children = children.map { |c| c.is_a?(Group) ? c.each_leaf_copy(&change) : c.dup.tap(&change) } }
+    end
+
+    # A copy where every shape repeats each w x h step, as far as it shows inside
+    # one cell. Shapes repeat one by one, not the finished picture, so a background
+    # can't cover something hanging over from the next cell.
+    def wrapped(w, h, outer = Matrix::IDENTITY, margin = 1)
+      m = Matrix.multiply(outer, matrix)
+      margin += 3 * (blur || 0) * Matrix.zoom(m)
+      repeat = lambda do |leaf, own, reach|
+        at = Matrix.multiply(m, own)
+        Group.steps(Group.box(leaf, at), w, h, reach).map do |x, y|
+          [leaf, x.zero? && y.zero? ? own : Matrix.multiply(Matrix.invert(m), Matrix.multiply(Matrix.translate(x * w, y * h), at))]
+        end
+      end
+      dup.tap do |g|
+        g.clip = clip&.flat_map { |l, own| repeat[l, own, margin] }
+        g.cut = cut&.flat_map { |l, own| repeat[l, own, margin + 3 * (soft || 0) * Matrix.zoom(m)] }
+        g.children = children.flat_map do |c|
+          next c.wrapped(w, h, m, margin) if c.is_a?(Group)
+          next c if c.everywhere
+
+          copy = c.dup.tap { _1.bleed = true }
+          repeat[copy, Matrix::IDENTITY, margin].map { |l, own| own == Matrix::IDENTITY ? l : Group.new([l], matrix: own) }
+        end
+      end
+    end
+
+    # How far blurs inside can carry color, in outer units.
+    def reach(outer = Matrix::IDENTITY)
+      m = Matrix.multiply(outer, matrix)
+      3 * ((blur || 0) + (cut && soft || 0)) * Matrix.zoom(m) + (children.grep(Group).map { _1.reach(m) }.max || 0)
+    end
+
+    # Which whole-cell steps bring a box into the cell at the origin.
+    def self.steps(box, w, h, reach)
+      return [-1, 0, 1].product([-1, 0, 1]) unless box
+
+      x1, y1, x2, y2 = box
+      across = ((-reach - x2).fdiv(w).ceil..(w + reach - x1).fdiv(w).floor)
+      down = ((-reach - y2).fdiv(h).ceil..(h + reach - y1).fdiv(h).floor)
+      down.flat_map { |y| across.map { |x| [x, y] } }
     end
 
     # How many shapes use each color.
@@ -239,6 +280,19 @@ module Eggtempera
     # A PNG as a drawable leaf, w x h units big.
     def image(png, w, h)
       Leaf.new(tag: :image, attrs: { width: w, height: h, href: "data:image/png;base64,#{[png].pack('m0')}" })
+    end
+
+    # One frame at a density. librsvg drops what is off the image before blurring,
+    # which would show at a tile's seams, so tiles with blurs get a margin, then a crop.
+    def frame(canvas, width, height, density, tile)
+      pad = tile ? canvas.reach.ceil : 0
+      return png(SVG.document(canvas, width, height), width * density, height * density) if pad.zero?
+
+      w = width + 2 * pad
+      h = height + 2 * pad
+      big = png(SVG.document(Group.new([canvas], matrix: Matrix.translate(pad, pad)), w, h), w * density, h * density)
+      crop = Group.new([image(big, w, h)], matrix: Matrix.translate(-pad, -pad))
+      png(SVG.document(crop, width, height), width * density, height * density)
     end
 
     def png(svg, width, height)

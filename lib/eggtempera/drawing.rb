@@ -2,7 +2,7 @@
 
 module Eggtempera
   Frame = Struct.new(:canvas, :tag, :ms)
-  Sprite = Struct.new(:name, :width, :height, :origin, :frames, :tile, :vector, keyword_init: true) do
+  Sprite = Struct.new(:name, :width, :height, :origin, :frames, :tile, :vector, :px_per_unit, :meta, keyword_init: true) do
     # [[tag, first, last], ...]
     def tags
       frames.each_index.chunk_while { |a, b| frames[a].tag == frames[b].tag }
@@ -81,10 +81,8 @@ module Eggtempera
     def unknown(name, *args, **opts, &block)
       if (body = script.parts[name])
         return track(name) do
-          arity = body.arity
-          bad = arity >= 0 ? args.size != arity : args.size < ~arity
-          fail!("part #{name}: takes #{arity >= 0 ? arity : "at least #{~arity}"} arguments, got #{args.size}") if bad
-          stage.instance_exec(*args, **opts, &body)
+          check_call(part_usage(name, body), body.parameters(lambda: true), args, opts, block)
+          call_part(name, body, args, opts)
         end
       end
       known = self.class.verbs.keys + self.class::VALUES + COLOR_WORDS + script.parts.keys
@@ -96,6 +94,19 @@ module Eggtempera
       fail!("unknown verb or variable `#{name}`.#{hint_for ? " Use #{hint_for}." : Eggtempera.suggest(name, known)}#{hint} Known: #{known.join(' ')}")
     end
 
+    # As a method, so a lone array argument isn't spread over the parameters.
+    def call_part(name, body, args, opts)
+      entry = :"part #{name}"
+      stage.define_singleton_method(entry, &body) unless stage.singleton_class.method_defined?(entry)
+      stage.public_send(entry, *args, **opts)
+    end
+
+    def part_usage(name, body)
+      words = body.parameters(lambda: true).map do |kind, word|
+        { req: word, opt: "#{word} = ...", rest: "*#{word}", keyreq: "#{word}:", key: "#{word}: ...", keyrest: "**#{word}" }[kind]
+      end
+      "#{name} #{words.compact.join(', ')}".strip
+    end
 
     def finish_call(call)
       @late ||= call if calls.empty? && @frames.any? && !%i[frames frame].include?(call.name)

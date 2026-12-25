@@ -24,12 +24,13 @@ module Eggtempera
         packed = pack(s.name, s.sprites, s.padding)
         { name: s.name, **packed, preview: sheet_preview(s, preview_scale) }
       end
+      metadata = save("#{metadata_name}.json5", JSON5.write(sprites: @script.sprites.transform_values { metadata(_1) }))
       warnings = @script.warnings
       if @script.sprites.values.any?(&:vector) && !raster?
         warnings += ["rsvg-convert is not installed, so vector drawings were saved as SVG only. " \
                      "Install librsvg (librsvg2-bin on Debian and Ubuntu) for PNGs and previews"]
       end
-      { ok: true, sprites: sprites, sheets: sheets, warnings: warnings }
+      { ok: true, sprites: sprites, sheets: sheets, metadata: metadata, warnings: warnings }
     end
 
     def describe(sprite)
@@ -37,11 +38,32 @@ module Eggtempera
       sprite.frames.each { |f| f.canvas.colors.each { |c, n| colors[c] += n } }
       { name: sprite.name, kind: sprite.vector ? :vector : :pixel, width: sprite.width, height: sprite.height,
         frames: sprite.frames.size, tags: sprite.tags.to_h { |tag, from, to| [tag, [from, to]] },
-        bounds: sprite.frames.map { _1.canvas.bounds },
+        bounds: sprite.frames.map { |f| sprite.tile ? [0, 0, sprite.width, sprite.height] : f.canvas.bounds },
         colors: colors.sort_by { |c, n| [-n, c] }.to_h { |c, n| [@script.color_name(c), n] } }
     end
 
+    # What a game needs to load one sprite. Everything is in 1x pixels.
+    def metadata(sprite)
+      densities = !sprite.vector ? [1] : raster? ? @densities : []
+      out = { images: densities.to_h { |n| [n.to_s, "#{file_name(sprite.name, n)}.png"] },
+              w: sprite.width, h: sprite.height, origin_x: sprite.origin[0], origin_y: sprite.origin[1],
+              px_per_unit: sprite.px_per_unit || @script.scale }.compact
+      out[:tile] = true if sprite.tile
+      if sprite.frames.size > 1
+        _, rects, = place([sprite], 0, sprite.frames.size * sprite.width)
+        out[:frames] = sprite.frames.zip(rects).map { |f, r| { x: r[:x], y: r[:y], ms: f.ms } }
+        out[:tags] = sprite.tags.to_h { |tag, first, last| [tag, { first: first, last: last }] }
+      end
+      out[:meta] = sprite.meta unless sprite.meta.empty?
+      out
+    end
+
     private
+
+    # Named after the script, so several can render into one folder.
+    def metadata_name = @script.path == "(stdin)" ? "stdin" : File.basename(@script.path, ".*")
+
+    def file_name(name, density) = density == 1 ? name.to_s : "#{name}@#{density}x"
 
     # Rasterizing happens in rsvg-convert processes, so a few threads really do overlap.
     def together(list, limit = [Etc.nprocessors, 4].min)
@@ -63,7 +85,7 @@ module Eggtempera
     def rasterize_frames
       jobs = @script.sprites.values.select(&:vector).flat_map { |s| s.frames.product(@densities).map { |f, n| [s, f, n] } }
       pngs = together(jobs) do |s, f, n|
-        Raster.png(SVG.document(f.canvas, s.width, s.height), s.width * n, s.height * n)
+        Raster.frame(f.canvas, s.width, s.height, n, s.tile)
       end
       @frame_pngs = {}.compare_by_identity
       jobs.zip(pngs) { |(_, f, n), png| (@frame_pngs[f] ||= {})[n] = png }
@@ -116,7 +138,7 @@ module Eggtempera
       return out unless raster?
 
       made = @densities.map do |n|
-        file = n == 1 ? name.to_s : "#{name}@#{n}x"
+        file = file_name(name, n)
         png = if items.size == 1 then @frame_pngs[items[0][1]][n]
               else Raster.png(SVG.document(montage(items, rects, n), width, height), width * n, height * n)
               end

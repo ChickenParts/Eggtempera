@@ -7,7 +7,7 @@ module Eggtempera
   class Script
     include Verbs
 
-    attr_reader :path, :derived, :colors, :parts, :sprites, :sheets
+    attr_reader :path, :scale, :derived, :colors, :parts, :sprites, :sheets
 
     def initialize(path)
       @path = path
@@ -42,22 +42,31 @@ module Eggtempera
       @colors.merge!("#{name}_dark": dark, "#{name}": base, "#{name}_light": light)
     end
 
-    verb "sprite(name, width, height, origin: [w/2, h/2], fps: 8) { ... }",
-         def sprite(name, width, height, origin: nil, fps: 8, &block)
-           build(name, width, height, origin, fps, false, &block)
-         end
-
-    verb "vector(name, width, height, origin: [w/2, h/2], fps: 8) { ... }",
-         def vector(name, width, height, origin: nil, fps: 8, &block)
-           build(name, width, height, origin, fps, false, VectorPainter, 4096, &block)
-         end
-
-    verb "tile(name, size, fps: 8) { ... }", def tile(name, size, fps: 8, &block)
-      build(name, size, size, [0, 0], fps, true, &block)
+    verb "px_per_unit number", def px_per_unit(number)
+      fail!("px_per_unit is already set to #{scale}. Give a drawing its own with `px_per_unit:`") if scale
+      @scale = check_scale(number)
     end
 
-    verb "variant name, of: sprite, recolor: { from => to }", def variant(name, of:, recolor:)
+    verb "sprite(name, width, height, origin: [w/2, h/2], fps: 8, px_per_unit: nil, meta: {}) { ... }",
+         def sprite(name, width, height, origin: nil, fps: 8, px_per_unit: nil, meta: {}, &block)
+           build(name, width, height, origin, fps, false, px_per_unit, meta, &block)
+         end
+
+    verb "vector(name, width, height, origin: [w/2, h/2], fps: 8, tile: false, px_per_unit: nil, meta: {}) { ... }",
+         def vector(name, width, height, origin: nil, fps: 8, tile: false, px_per_unit: nil, meta: {}, &block)
+           choose(tile, [true, false])
+           origin ||= [0, 0] if tile
+           build(name, width, height, origin, fps, tile, px_per_unit, meta, VectorPainter, 4096, &block)
+         end
+
+    verb "tile(name, size, fps: 8, px_per_unit: nil, meta: {}) { ... }",
+         def tile(name, size, fps: 8, px_per_unit: nil, meta: {}, &block)
+           build(name, size, size, [0, 0], fps, true, px_per_unit, meta, &block)
+         end
+
+    verb "variant name, of: sprite, recolor: { from => to }, meta: {}", def variant(name, of:, recolor:, meta: {})
       claim(name)
+      check_meta(meta)
       source = find_sprite(of) { |message| fail!("variant: #{message}") }
       swap = swaps(recolor)
       used = source.frames.flat_map { _1.canvas.colors.keys }.flat_map { [_1, _1 | 255] }
@@ -69,6 +78,7 @@ module Eggtempera
       end
       copy = source.dup
       copy.name = name
+      copy.meta = source.meta.merge(meta.transform_keys(&:to_s))
       copy.frames = source.frames.map do |f|
         Frame.new(f.canvas.recolor(swap), f.tag, f.ms)
       end
@@ -135,8 +145,10 @@ module Eggtempera
 
     def script = self
 
-    def build(name, width, height, origin, fps, tile, painter = Painter, limit = 1024, &block)
+    def build(name, width, height, origin, fps, tile, own_scale, meta, painter = Painter, limit = 1024, &block)
       claim(name)
+      check_scale(own_scale) if own_scale
+      check_meta(meta)
       w = size(width, limit)
       h = size(height, limit)
       ox, oy = origin || [w / 2, h / 2]
@@ -146,7 +158,24 @@ module Eggtempera
         note("#{site}: frame #{i} of #{name.inspect} is empty") if f.canvas.empty?
       end
       @sprites[name] = Sprite.new(name: name, width: w, height: h, origin: origin, frames: frames, tile: tile,
-                                   vector: painter == VectorPainter)
+                                   vector: painter == VectorPainter,
+                                   px_per_unit: own_scale, meta: meta.transform_keys(&:to_s))
+    end
+
+    def check_scale(number)
+      nice = number.is_a?(Integer) || (number.is_a?(Float) && number.finite?)
+      return number if nice && number.positive?
+
+      fail!("px_per_unit must be a number above 0, got #{number.inspect}")
+    end
+
+    def check_meta(meta)
+      fail!("meta must be a hash like { axles: 4 }, got #{meta.inspect}") unless meta.is_a?(Hash)
+      meta.each do |key, value|
+        fail!("meta keys must be symbols or strings, got #{key.inspect}") unless key.is_a?(Symbol) || key.is_a?(String)
+        ok = [String, Integer, TrueClass, FalseClass].any? { value.is_a?(_1) } || (value.is_a?(Float) && value.finite?)
+        fail!("meta #{key}: values must be numbers, strings or true/false, got #{value.inspect}") unless ok
+      end
     end
 
     # Names become file names.

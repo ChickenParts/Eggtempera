@@ -133,6 +133,27 @@ class VectorTest < Minitest::Test
     assert_match(/got "#f00"\n  usage: circle cx/, error("circle '#f00', 5, 5, 5"))
   end
 
+  # A seamless tile drawn half a cell over must equal the original rolled by half a cell.
+  def test_tiles_are_seamless
+    pic = "rect 0, 0, 80, 60, :c; layer { circle 78, 5, 14, :a; at(4, 50) { rotate(30, about: [0, 0]) { rect(-9, -9, 18, 25, :a) } }; " \
+          "inside { rect 0, 0, 200, 9, :b }; rim :bottom_right, '#ffffff80', width: 5, soft: 2; outline '#000', width: 3; shadow '#0008', dy: 5, blur: 3 }; " \
+          "mirror { line 2, 30, 12, 30, :b, width: 5 }"
+    draw = lambda do |dx, dy|
+      s = script("vector(:v, 80, 60, tile: true) { rect 0, 0, 80, 60, :c; at(#{dx}, #{dy}) { #{pic.sub('mirror', 'mirror(about: 40)')} } }")
+      assert_empty s.warnings
+      ChunkyPNG::Image.from_blob(Eggtempera::Raster.frame(s.sprites[:v].frames[0].canvas, 80, 60, 1, true))
+    end
+    plain = draw[0, 0]
+    [draw[40, 30], draw[-200, 90]].each do |moved|
+      worst = 60.times.flat_map do |y|
+        80.times.map do |x|
+          Eggtempera::Color.channels(plain[x, y]).zip(Eggtempera::Color.channels(moved[(x + 40) % 80, (y + 30) % 60])).map { |a, b| (a - b).abs }.max
+        end
+      end.max
+      assert_operator worst, :<=, 8 # antialiasing rounds a little differently; a broken seam is ~100
+    end
+  end
+
   def test_warnings
     assert_match(/t\.rb:2: circle goes 10 px past the right of the 100x100 canvas of :v/, warnings("circle 90, 50, 20, :a"))
     assert_match(/outline goes 5 px past the left/, warnings("rect 5, 20, 20, 20, :a; outline :b, width: 10"))
@@ -200,6 +221,77 @@ class VectorTest < Minitest::Test
       assert_equal({ "w" => 8192, "h" => 24 }, atlas["meta"]["size"])
       assert_equal({ "x" => 0, "y" => 16, "w" => 1024, "h" => 8 }, atlas["frames"][16]["frame"])
     end
+  end
+
+  def test_metadata
+    source = <<~RUBY
+      px_per_unit 20
+      vector(:car, 34, 17, origin: [17, 16], meta: { axles: 4, "load-type" => "coal", fast: false }) { circle 9, 9, 5, "#f00" }
+      vector(:hut, 20, 20, px_per_unit: 12.5) { frames(:smoke, 3, fps: 10) { circle 9, 9, 5, "#f00" } }
+      variant :blue_car, of: :car, recolor: { "#f00" => "#00f" }, meta: { axles: 6 }
+      tile(:dirt, 8) { rect 0, 0, 8, 8, "#840" }
+    RUBY
+    Dir.mktmpdir do |dir|
+      File.write("#{dir}/cars.rb", source)
+      out, = cli("render", "#{dir}/cars.rb", "-o", "#{dir}/out", "--density", "1,2", "--json")
+      assert_equal "#{dir}/out/cars.json5", JSON.parse(out)["metadata"]
+      assert_equal <<~JSON5, File.read("#{dir}/out/cars.json5")
+        {
+          sprites: {
+            car: {
+              images: { "1": "car.png", "2": "car@2x.png" },
+              w: 34,
+              h: 17,
+              origin_x: 17,
+              origin_y: 16,
+              px_per_unit: 20,
+              meta: { axles: 4, "load-type": "coal", fast: false },
+            },
+            hut: {
+              images: { "1": "hut.png", "2": "hut@2x.png" },
+              w: 20,
+              h: 20,
+              origin_x: 10,
+              origin_y: 10,
+              px_per_unit: 12.5,
+              frames: [
+                { x: 0, y: 0, ms: 100 },
+                { x: 20, y: 0, ms: 100 },
+                { x: 40, y: 0, ms: 100 },
+              ],
+              tags: {
+                smoke: { first: 0, last: 2 },
+              },
+            },
+            blue_car: {
+              images: { "1": "blue_car.png", "2": "blue_car@2x.png" },
+              w: 34,
+              h: 17,
+              origin_x: 17,
+              origin_y: 16,
+              px_per_unit: 20,
+              meta: { axles: 6, "load-type": "coal", fast: false },
+            },
+            dirt: {
+              images: { "1": "dirt.png" },
+              w: 8,
+              h: 8,
+              origin_x: 0,
+              origin_y: 0,
+              px_per_unit: 20,
+              tile: true,
+            },
+          },
+        }
+      JSON5
+      Dir["#{dir}/out/*.png"].then { |files| assert_equal 7, files.size }
+    end
+  end
+
+  def test_metadata_errors
+    assert_match(/px_per_unit must be a number above 0/, assert_raises(Eggtempera::Error) { script("px_per_unit 0") }.message)
+    assert_match(/already set to 5/, assert_raises(Eggtempera::Error) { script("px_per_unit 5; px_per_unit 6") }.message)
+    assert_match(/meta x: values must be/, assert_raises(Eggtempera::Error) { script("vector(:v, 9, 9, meta: { x: [1] }) { }") }.message)
   end
 
   def test_without_rsvg_svgs_are_still_written
