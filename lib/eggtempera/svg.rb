@@ -234,10 +234,20 @@ module Eggtempera
 
     def gradient(g, leaf)
       last = g.stops.size - 1
-      stops = g.stops.each_with_index.map do |c, i|
-        "<stop#{write(offset: i.fdiv(last), 'stop-color': solid(c), 'stop-opacity': c.allbits?(255) ? nil : (c & 255) / 255.0)}/>"
+      stops = g.stops.each_with_index.flat_map do |c, i|
+        stop_colors(g.stops, i).map do |seen|
+          "<stop#{write(offset: i.fdiv(last), 'stop-color': solid(seen), 'stop-opacity': c.allbits?(255) ? nil : (c & 255) / 255.0)}/>"
+        end
       end
       define("<#{g.tag}#{write(placed(g, leaf))}>#{stops.join}</#{g.tag}>")
+    end
+
+    # SVG blends color and opacity separately, so a clear stop's unseen color (black) would
+    # darken the fade. Use the neighbor's color instead: both of them, one per side, if they differ.
+    def stop_colors(stops, i)
+      return [stops[i]] unless stops[i].nobits?(255)
+
+      [(stops[i - 1] if i.positive?), stops[i + 1]].compact.uniq
     end
 
     def clip(list)
