@@ -20,3 +20,7 @@ What makes it suit agents:
 Scripts are ordinary Ruby and are **not sandboxed**. Run untrusted ones in a container.
 
 To set an agent up, tell it: "Run `tempera docs`, write a script, render it, and look at the preview before finishing."
+
+## License
+
+University of Illinois/NCSA Open Source License. See [LICENSE](LICENSE).
