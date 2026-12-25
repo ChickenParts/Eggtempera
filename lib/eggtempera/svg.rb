@@ -3,7 +3,7 @@
 require "cgi/escape"
 require "open3"
 
-module Daub
+module Eggtempera
   # 2D affine matrices as [a, b, c, d, e, f], the SVG order.
   module Matrix
     IDENTITY = [1, 0, 0, 1, 0, 0].freeze

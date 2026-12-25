@@ -2,7 +2,7 @@
 
 require "zlib"
 
-module Daub
+module Eggtempera
   # Minimal RGBA PNG encoder. No timestamps, so equal pixels give equal bytes.
   module PNG
     module_function

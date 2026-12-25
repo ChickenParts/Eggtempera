@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   # An enlarged view for the agent to look at: checkerboard, 8px rulers, frame labels.
   class Preview
     BG = 0x20222aff

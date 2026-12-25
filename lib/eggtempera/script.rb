@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   Sheet = Struct.new(:name, :sprites, :padding)
 
   # `self` at the top level of a script file.
@@ -91,7 +91,7 @@ module Daub
     end
 
     def find_sprite(name)
-      sprites[name] || yield("unknown sprite #{name.inspect}.#{Daub.suggest(name, sprites.keys)} " \
+      sprites[name] || yield("unknown sprite #{name.inspect}.#{Eggtempera.suggest(name, sprites.keys)} " \
                              "Defined so far: #{sprites.empty? ? 'none' : sprites.keys.map(&:inspect).join(' ')}")
     end
 
@@ -158,7 +158,7 @@ module Daub
     def unknown(name, *, **)
       known = self.class.verbs.keys
       hint = [Painter, VectorPainter].any? { _1.word?(name) } ? " `#{name}` only works inside a sprite, tile, vector or part block." : ""
-      fail!("unknown verb or variable `#{name}`.#{hint}#{Daub.suggest(name, known)} Top-level verbs: #{known.join(' ')}")
+      fail!("unknown verb or variable `#{name}`.#{hint}#{Eggtempera.suggest(name, known)} Top-level verbs: #{known.join(' ')}")
     end
 
   end

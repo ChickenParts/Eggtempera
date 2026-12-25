@@ -1,4 +1,4 @@
-# Daub reference
+# Eggtempera reference
 
 A Ruby DSL for game art, in two flavors that share palettes, parts, animation and sheets:
 
@@ -23,8 +23,8 @@ end
 ```
 
 ```
-daub render guy.rb -o out --density 1,2   # SVG, PNG, JSON, and a @2x PNG + JSON
-daub show guy.rb blob_guy                 # print the SVG (pixel sprites print as pasteable `art`)
+tempera render guy.rb -o out --density 1,2   # SVG, PNG, JSON, and a @2x PNG + JSON
+tempera show guy.rb blob_guy                 # print the SVG (pixel sprites print as pasteable `art`)
 ```
 
 Pass `-` as the file to read stdin. `--json` prints a summary for machines. Exit code is 1 on errors, and with

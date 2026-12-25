@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   # 3x5 pixel font. Each glyph is five octal digits, one per row, 4-2-1 = left-middle-right.
   module Font
     GLYPHS = {

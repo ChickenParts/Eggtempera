@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   # `self` inside a sprite block. Every public verb here is part of the DSL.
   class Painter < Drawing
     VALUES = (superclass::VALUES + %i[text_width]).freeze

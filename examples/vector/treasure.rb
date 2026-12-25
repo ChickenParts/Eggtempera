@@ -1,4 +1,4 @@
-# A treasure chest, an idling wizard and a gem with a ruby variant. Drawn by an agent that had only read `daub docs`.
+# A treasure chest, an idling wizard and a gem with a ruby variant. Drawn by an agent that had only read `tempera docs`.
 palette ink: "#241a33", white: "#ffffff", void: "#2a1626", skin: "#f3bd8f", blush: "#e5806e", beard: "#f1eef8", beard_sh: "#b9b3d6"
 ramp :wood, "#a9623a"
 ramp :gold, "#f5b52e"

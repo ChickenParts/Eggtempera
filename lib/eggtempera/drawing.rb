@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   Frame = Struct.new(:canvas, :tag, :ms)
   Sprite = Struct.new(:name, :width, :height, :origin, :frames, :tile, :vector, keyword_init: true) do
     # [[tag, first, last], ...]
@@ -93,7 +93,7 @@ module Daub
       hint << " #{name} is not available inside a drawing; share drawing code with `part`." if script.stage.respond_to?(name)
       other = [Painter, VectorPainter].find { _1 != self.class && _1.verbs.key?(name) }
       hint << " `#{name}` only works in #{other == Painter ? 'pixel drawings (sprite, tile)' : 'vector drawings'}." if other && !hint_for
-      fail!("unknown verb or variable `#{name}`.#{hint_for ? " Use #{hint_for}." : Daub.suggest(name, known)}#{hint} Known: #{known.join(' ')}")
+      fail!("unknown verb or variable `#{name}`.#{hint_for ? " Use #{hint_for}." : Eggtempera.suggest(name, known)}#{hint} Known: #{known.join(' ')}")
     end
 
 

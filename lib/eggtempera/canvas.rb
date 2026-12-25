@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   # A plain grid of 0xRRGGBBAA pixels.
   class Canvas
     attr_reader :width, :height, :px

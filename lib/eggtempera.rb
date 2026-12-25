@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Daub: a drawing DSL for agents making game assets, in vectors or pixels.
-module Daub
+# Eggtempera: a drawing DSL for agents making game assets, in vectors or pixels.
+module Eggtempera
   VERSION = "0.1.0"
 
   # A mistake in a script. Messages say where it happened and how to fix it.
@@ -24,16 +24,16 @@ module Daub
 end
 
 require "did_you_mean"
-require_relative "daub/color"
-require_relative "daub/canvas"
-require_relative "daub/png"
-require_relative "daub/font"
-require_relative "daub/verbs"
-require_relative "daub/drawing"
-require_relative "daub/painter"
-require_relative "daub/svg"
-require_relative "daub/path"
-require_relative "daub/vector_painter"
-require_relative "daub/script"
-require_relative "daub/exporter"
-require_relative "daub/preview"
+require_relative "eggtempera/color"
+require_relative "eggtempera/canvas"
+require_relative "eggtempera/png"
+require_relative "eggtempera/font"
+require_relative "eggtempera/verbs"
+require_relative "eggtempera/drawing"
+require_relative "eggtempera/painter"
+require_relative "eggtempera/svg"
+require_relative "eggtempera/path"
+require_relative "eggtempera/vector_painter"
+require_relative "eggtempera/script"
+require_relative "eggtempera/exporter"
+require_relative "eggtempera/preview"

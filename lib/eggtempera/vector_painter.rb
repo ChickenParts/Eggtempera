@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   # `self` inside a vector block. Same vocabulary as Painter where it makes sense,
   # but coordinates are fractional and everything becomes SVG.
   class VectorPainter < Drawing

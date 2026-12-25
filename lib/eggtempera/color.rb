@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   # Colors are integers, 0xRRGGBBAA. 0 is fully transparent.
   module Color
     BUILTIN = {

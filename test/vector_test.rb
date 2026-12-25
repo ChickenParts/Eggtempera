@@ -4,21 +4,21 @@ require "minitest/autorun"
 require "chunky_png"
 require "open3"
 require "tmpdir"
-require_relative "../lib/daub/cli"
+require_relative "../lib/eggtempera/cli"
 
 class VectorTest < Minitest::Test
   parallelize_me!
   ROOT = File.expand_path("..", __dir__)
 
-  def script(source) = Daub.load("t.rb", source: "palette a: '#f00', b: '#00f', c: '#0f0'\n#{source}")
+  def script(source) = Eggtempera.load("t.rb", source: "palette a: '#f00', b: '#00f', c: '#0f0'\n#{source}")
   def warnings(body) = script("vector(:v, 100, 100) { #{body} }").warnings.join("\n")
-  def error(body) = assert_raises(Daub::Error) { script("vector(:v, 100, 100) { #{body} }") }.message
+  def error(body) = assert_raises(Eggtempera::Error) { script("vector(:v, 100, 100) { #{body} }") }.message
 
   # Rasterize one frame and return a sampler: at[x, y] => "a"/"b"/"c"/"."/hex.
   def at(body, scale: 1)
     s = script("vector(:v, 100, 100) { #{body} }")
-    svg = Daub::SVG.document(s.sprites[:v].frames[0].canvas, 100, 100)
-    image = ChunkyPNG::Image.from_blob(Daub::Raster.png(svg, 100 * scale, 100 * scale))
+    svg = Eggtempera::SVG.document(s.sprites[:v].frames[0].canvas, 100, 100)
+    image = ChunkyPNG::Image.from_blob(Eggtempera::Raster.png(svg, 100 * scale, 100 * scale))
     ->(x, y) { c = image[x, y]; c.nobits?(255) ? "." : s.color_name(c) }
   end
 
@@ -89,7 +89,7 @@ class VectorTest < Minitest::Test
 
   def test_reference_example_runs_cleanly
     source = File.read("#{ROOT}/REFERENCE.md")[/```ruby\n(.*?)```/m, 1]
-    assert_empty Daub.load("ref.rb", source: source).warnings
+    assert_empty Eggtempera.load("ref.rb", source: source).warnings
   end
 
   def test_passes_inside_mirror_reach_both_halves
@@ -108,7 +108,7 @@ class VectorTest < Minitest::Test
 
   def test_gradients_on_straight_lines
     pixel = at("line 10, 50, 90, 50, linear(:a, :b, dir: :right), width: 10")
-    left, right = [pixel[12, 50], pixel[88, 50]].map { Daub::Color.channels(Daub::Color.parse(_1)) }
+    left, right = [pixel[12, 50], pixel[88, 50]].map { Eggtempera::Color.channels(Eggtempera::Color.parse(_1)) }
     assert_operator left[0], :>, 220
     assert_operator right[2], :>, 220
   end
@@ -153,11 +153,11 @@ class VectorTest < Minitest::Test
     assert_match(/expected a number, got nil/, error("circle nil, 5, 5, :a"))
     assert_match(/plain color here/, error("circle 5, 5, 5, :a; outline linear(:a, :b)"))
     mixed = "sprite(:p, 4, 4) { pixel 0, 0, :a }\nvector(:v, 9, 9) { circle 4, 4, 2, :a }\n"
-    assert_match(/cannot mix/, assert_raises(Daub::Error) { script("#{mixed}sheet :s") }.message)
-    assert_match(/`blob` only works in vector/, assert_raises(Daub::Error) { script("sprite(:p, 4, 4) { blob [], :a }") }.message)
+    assert_match(/cannot mix/, assert_raises(Eggtempera::Error) { script("#{mixed}sheet :s") }.message)
+    assert_match(/`blob` only works in vector/, assert_raises(Eggtempera::Error) { script("sprite(:p, 4, 4) { blob [], :a }") }.message)
   end
 
-  def cli(*args, stdin: "", env: {}) = Open3.capture3(env, RbConfig.ruby, "#{ROOT}/exe/daub", *args, stdin_data: stdin)
+  def cli(*args, stdin: "", env: {}) = Open3.capture3(env, RbConfig.ruby, "#{ROOT}/exe/tempera", *args, stdin_data: stdin)
 
   Dir["#{ROOT}/examples/vector/*.rb"].each do |file|
     define_method("test_example_#{File.basename(file, '.rb')}_is_clean_and_repeatable") do
@@ -195,7 +195,7 @@ class VectorTest < Minitest::Test
   def test_strips_too_wide_for_a_png_wrap
     s = script("vector(:v, 1024, 8) { frames(:go, 20) { rect 0, 0, 9, 8, :a } }")
     Dir.mktmpdir do |dir|
-      Daub::Exporter.new(s, dir).write
+      Eggtempera::Exporter.new(s, dir).write
       atlas = JSON.parse(File.read("#{dir}/v.json"))
       assert_equal({ "w" => 8192, "h" => 24 }, atlas["meta"]["size"])
       assert_equal({ "x" => 0, "y" => 16, "w" => 1024, "h" => 8 }, atlas["frames"][16]["frame"])

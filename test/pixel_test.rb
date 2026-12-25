@@ -4,13 +4,13 @@ require "minitest/autorun"
 require "chunky_png"
 require "open3"
 require "tmpdir"
-require_relative "../lib/daub/cli"
+require_relative "../lib/eggtempera/cli"
 
-class DaubTest < Minitest::Test
+class PixelTest < Minitest::Test
   parallelize_me!
   ROOT = File.expand_path("..", __dir__)
 
-  def script(source) = Daub.load("t.rb", source: "palette a: '#f00', b: '#00f', c: '#0f0'\n#{source}")
+  def script(source) = Eggtempera.load("t.rb", source: "palette a: '#f00', b: '#00f', c: '#0f0'\n#{source}")
 
   # Draw on a w x h sprite and return the picture as rows of a/b/c/. characters.
   def draw(body, w = 5, h = 5, frame: 0, kind: "sprite :s, #{w}, #{h}")
@@ -18,7 +18,7 @@ class DaubTest < Minitest::Test
     s.sprites[:s].frames[frame].canvas.px.map { _1.zero? ? "." : s.color_name(_1) }.each_slice(w).map(&:join)
   end
 
-  def error(source) = assert_raises(Daub::Error) { script(source) }.message
+  def error(source) = assert_raises(Eggtempera::Error) { script(source) }.message
 
   def test_shapes
     assert_equal %w[..... .aaa. .aaa. ..... .....], draw("rect 1, 1, 3, 2, :a")
@@ -59,8 +59,8 @@ class DaubTest < Minitest::Test
   end
 
   def test_blend
-    assert_equal 0x7f0080ff, Daub::Color.over(0xff0000ff, 0x0000ff80) & 0xffffffff
-    assert_equal 0xff000080, Daub::Color.over(0, 0xff000080)
+    assert_equal 0x7f0080ff, Eggtempera::Color.over(0xff0000ff, 0x0000ff80) & 0xffffffff
+    assert_equal 0xff000080, Eggtempera::Color.over(0, 0xff000080)
   end
 
   def test_tiles_wrap
@@ -146,16 +146,16 @@ class DaubTest < Minitest::Test
 
   def test_reference_covers_every_verb_and_palette
     reference = File.read("#{ROOT}/REFERENCE.md").gsub('\|', "|")
-    [Daub::Script, Daub::Painter, Daub::VectorPainter].flat_map { _1.verbs.values }.each { |usage| assert_includes reference, "`#{usage}`" }
-    Daub::Color::BUILTIN.each { |name, colors| assert_includes reference, "`:#{name}`: #{colors.keys.join(' ')}" }
+    [Eggtempera::Script, Eggtempera::Painter, Eggtempera::VectorPainter].flat_map { _1.verbs.values }.each { |usage| assert_includes reference, "`#{usage}`" }
+    Eggtempera::Color::BUILTIN.each { |name, colors| assert_includes reference, "`:#{name}`: #{colors.keys.join(' ')}" }
   end
 
   def test_reference_example_runs
     source = File.read("#{ROOT}/REFERENCE.md")[/```ruby\n(.*?)```/m, 1]
-    assert_empty Daub.load("ref.rb", source: source).warnings
+    assert_empty Eggtempera.load("ref.rb", source: source).warnings
   end
 
-  def cli(*args, stdin: "") = Open3.capture3("ruby", "#{ROOT}/exe/daub", *args, stdin_data: stdin)
+  def cli(*args, stdin: "") = Open3.capture3("ruby", "#{ROOT}/exe/tempera", *args, stdin_data: stdin)
 
   def test_examples_render_cleanly_and_repeatably
     Dir["#{ROOT}/examples/pixel/*.rb"].each do |file|
@@ -176,7 +176,7 @@ class DaubTest < Minitest::Test
       assert JSON.parse(out)["ok"]
       atlas = JSON.parse(File.read("#{dir}/slimes.json"))
       image = ChunkyPNG::Image.from_file("#{dir}/slimes.png")
-      frames = Daub.load("#{ROOT}/examples/pixel/slime.rb").sprites.values.flat_map(&:frames)
+      frames = Eggtempera.load("#{ROOT}/examples/pixel/slime.rb").sprites.values.flat_map(&:frames)
       assert_equal 15, atlas["frames"].size
       assert(atlas["frames"].each_slice(5).all? { |run| run.map { _1["frame"]["y"] }.uniq.size == 1 })
       atlas["frames"].zip(frames) do |entry, frame|
@@ -192,7 +192,7 @@ class DaubTest < Minitest::Test
     source = File.read("#{ROOT}/examples/pixel/knight.rb")
     art, _, status = cli("show", "-", "knight", stdin: source)
     assert status.success?
-    again = Daub.load("again.rb", source: "#{source}\nsprite :copy, 16, 16 do\n#{art}\nend")
+    again = Eggtempera.load("again.rb", source: "#{source}\nsprite :copy, 16, 16 do\n#{art}\nend")
     assert_equal again.sprites[:knight].frames[0].canvas.px, again.sprites[:copy].frames[0].canvas.px
   end
 

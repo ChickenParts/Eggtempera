@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-module Daub
+module Eggtempera
   # `self` inside script code. It only passes the DSL's own words on, so internal
   # helpers and instance variables of the painters stay out of a script's reach.
   class Stage
@@ -121,7 +121,7 @@ module Daub
       return " Did you mean #{guess}?" if known.include?(guess)
       return " Use alpha(color, 0.5), or layer(opacity: 0.5) { }" if name == :opacity
 
-      Daub.suggest(name, known)
+      Eggtempera.suggest(name, known)
     end
 
     def rgba(color)
@@ -129,7 +129,7 @@ module Daub
       when :clear then 0
       when Symbol
         script.colors[color] || fail!("unknown color #{color.inspect}." \
-          "#{Daub.suggest(color, script.colors.keys)} Defined: #{script.colors.empty? ? 'none' : script.colors.keys.map(&:inspect).join(' ')}")
+          "#{Eggtempera.suggest(color, script.colors.keys)} Defined: #{script.colors.empty? ? 'none' : script.colors.keys.map(&:inspect).join(' ')}")
       when String
         Color.parse(color) || fail!("bad color #{color.inspect}. Use \"#rgb\", \"#rrggbb\" or \"#rrggbbaa\"")
       else fail!("expected a color (a palette symbol or \"#rrggbb\"), got #{color.inspect}")

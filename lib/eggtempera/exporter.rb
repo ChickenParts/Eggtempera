@@ -4,7 +4,7 @@ require "etc"
 require "fileutils"
 require "json"
 
-module Daub
+module Eggtempera
   # Packs frames into PNGs (and SVGs, for vectors) with an Aseprite-style JSON sidecar.
   class Exporter
     def initialize(script, dir, densities: [1])
@@ -174,7 +174,7 @@ module Daub
             sourceSize: { w: s.width * n, h: s.height * n }, duration: f.ms }
         end,
         meta: {
-          app: "daub", version: VERSION, image: "#{file}.png", format: "RGBA8888",
+          app: "eggtempera", version: VERSION, image: "#{file}.png", format: "RGBA8888",
           size: { w: width * n, h: height * n }, scale: n.to_s,
           frameTags: sprites.flat_map do |s|
             s.tags.map do |tag, a, b|

@@ -1,17 +1,17 @@
 # frozen_string_literal: true
 
 require "optparse"
-require_relative "../daub"
+require_relative "../eggtempera"
 
-module Daub
+module Eggtempera
   class CLI
     REFERENCE = File.expand_path("../../REFERENCE.md", __dir__)
     CHARS = [*"a".."z", *"A".."Z", *"0".."9", *"!$%&*+=?@^~".chars].freeze
     USAGE = <<~TEXT
-      daub render FILE [-o DIR] [--density 1,2] [--scale N] [--json] [--strict]
+      tempera render FILE [-o DIR] [--density 1,2] [--scale N] [--json] [--strict]
                                                              write SVGs, PNGs, JSON atlases and previews
-      daub show FILE [SPRITE] [--frame N]                         print a pixel sprite as `art` text, or a vector as SVG
-      daub docs                                                   print the DSL reference
+      tempera show FILE [SPRITE] [--frame N]                         print a pixel sprite as `art` text, or a vector as SVG
+      tempera docs                                                   print the DSL reference
       FILE may be - for stdin. Scripts are Ruby and run with your permissions.
     TEXT
 
@@ -56,7 +56,7 @@ module Daub
       # Keep stray puts/p in a script out of our stdout.
       stdout = $stdout
       $stdout = $stderr
-      Daub.load(path, source: source)
+      Eggtempera.load(path, source: source)
     rescue Error
       raise
     rescue SyntaxError, StandardError => e
