@@ -80,7 +80,7 @@ module Eggtempera
       copy.name = name
       copy.meta = source.meta.merge(meta.transform_keys(&:to_s))
       copy.frames = source.frames.map do |f|
-        Frame.new(f.canvas.recolor(swap), f.tag, f.ms)
+        Frame.new(f.canvas.recolor(swap), f.tag, f.ms, f.play)
       end
       @sprites[name] = copy
     end

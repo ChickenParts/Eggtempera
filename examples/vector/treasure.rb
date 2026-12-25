@@ -222,24 +222,26 @@ part(:wizard) do |t, blink|
         outline :ink, width: 5
       end
       # hat
-      at(0, -20) { rotate(wave(t, 1.5, phase: 0.25), about: [256, 170]) do
-        layer do
-          path "M186 166 Q204 96 232 58 Q262 14 326 40 Q346 52 330 66 Q300 58 298 84 Q314 124 326 166 Z", :robe
-          rim :right, :robe_dark, width: 24, soft: 7
-          rim :left, :robe_light, width: 8, soft: 3
-          inside do
-            curve [[176, 142], [256, 160], [336, 142]], :gold, width: 24
-            star 246, 100, 19, :gold_light, radius: 2
+      at(0, -20) do
+        rotate(wave(t, 1.5, phase: 0.25), about: [256, 170]) do
+          layer do
+            path "M186 166 Q204 96 232 58 Q262 14 326 40 Q346 52 330 66 Q300 58 298 84 Q314 124 326 166 Z", :robe
+            rim :right, :robe_dark, width: 24, soft: 7
+            rim :left, :robe_light, width: 8, soft: 3
+            inside do
+              curve [[176, 142], [256, 160], [336, 142]], :gold, width: 24
+              star 246, 100, 19, :gold_light, radius: 2
+            end
+            outline :ink, width: 6
           end
-          outline :ink, width: 6
+          layer do
+            blob [[146, 172], [196, 154], [256, 164], [316, 154], [366, 172], [318, 190], [256, 194], [194, 190]], :robe
+            rim :bottom, :robe_dark, width: 11, soft: 3
+            rim :top, :robe_light, width: 5
+            outline :ink, width: 6
+          end
         end
-        layer do
-          blob [[146, 172], [196, 154], [256, 164], [316, 154], [366, 172], [318, 190], [256, 194], [194, 190]], :robe
-          rim :bottom, :robe_dark, width: 11, soft: 3
-          rim :top, :robe_light, width: 5
-          outline :ink, width: 6
-        end
-      end }
+      end
     end
     outline :ink, width: 4
     shadow alpha(:ink, 0.35), dx: 8, dy: 8, blur: 7
@@ -257,21 +259,21 @@ end
 vector :gem, 256, 256 do
   c = 128
   layer do
-  layer do
-    polygon [[128, 34], [186, 82], [186, 162], [128, 222], [70, 162], [70, 82]], :gem, radius: 5
-    inside do
-      polygon [[128, 34], [70, 82], [100, 98], [128, 80]], :gem_pale
-      polygon [[128, 34], [186, 82], [156, 98], [128, 80]], :gem_light
-      polygon [[70, 82], [100, 98], [100, 150], [70, 162]], :gem_light
-      polygon [[186, 82], [156, 98], [156, 150], [186, 162]], :gem_dark
-      polygon [[70, 162], [100, 150], [128, 172], [128, 222]], :gem
-      polygon [[186, 162], [156, 150], [128, 172], [128, 222]], :gem_deep
-      polygon [[128, 80], [156, 98], [156, 150], [128, 172], [100, 150], [100, 98]], linear(:gem_light, :gem, :gem_dark, dir: 60)
-      polygon [[100, 98], [128, 80], [138, 86], [100, 132]], alpha(:white, 0.55)
+    layer do
+      polygon [[128, 34], [186, 82], [186, 162], [128, 222], [70, 162], [70, 82]], :gem, radius: 5
+      inside do
+        polygon [[128, 34], [70, 82], [100, 98], [128, 80]], :gem_pale
+        polygon [[128, 34], [186, 82], [156, 98], [128, 80]], :gem_light
+        polygon [[70, 82], [100, 98], [100, 150], [70, 162]], :gem_light
+        polygon [[186, 82], [156, 98], [156, 150], [186, 162]], :gem_dark
+        polygon [[70, 162], [100, 150], [128, 172], [128, 222]], :gem
+        polygon [[186, 162], [156, 150], [128, 172], [128, 222]], :gem_deep
+        polygon [[128, 80], [156, 98], [156, 150], [128, 172], [100, 150], [100, 98]], linear(:gem_light, :gem, :gem_dark, dir: 60)
+        polygon [[100, 98], [128, 80], [138, 86], [100, 132]], alpha(:white, 0.55)
+      end
+      outline :ink, width: 8
+      shadow :gem_light, dx: 0, dy: 0, blur: 6
     end
-    outline :ink, width: 8
-    shadow :gem_light, dx: 0, dy: 0, blur: 6
-  end
     shadow :gem_light, dx: 0, dy: 0, blur: 14
   end
   star 92, 70, 17, :white, points: 4, inner: 0.2
@@ -279,4 +281,4 @@ vector :gem, 256, 256 do
 end
 variant :gem_ruby, of: :gem, recolor: { gem: :ruby, gem_dark: :ruby_dark, gem_light: :ruby_light, gem_deep: :ruby_deep, gem_pale: :ruby_pale }
 
-sheet :items, [:chest, :wizard, :gem, :gem_ruby], padding: 8
+sheet :treasure, [:chest, :wizard, :gem, :gem_ruby], padding: 8

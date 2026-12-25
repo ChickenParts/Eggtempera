@@ -25,21 +25,30 @@ end
 tile :water, 16, fps: 4 do
   rect 0, 0, 16, 16, :blue
   frames :flow, 4 do |i, _t|
-    line 2 + i * 4, 3, 6 + i * 4, 3, :sky
-    line 4 + i * 4, 4, 5 + i * 4, 4, :cyan
-    line 10 - i * 4, 11, 14 - i * 4, 11, :sky
+    [[1, 2, 1], [9, 6, -1], [4, 10, 1], [12, 14, -1]].each do |x, y, dir|   # rows of crests, sliding opposite ways
+      at(x + i * 4 * dir, y) do
+        polyline [[0, 1], [1, 0], [4, 0], [5, 1]], :sky
+        line 2, 0, 3, 0, :cyan
+        line 1, 1, 4, 1, mix(:blue, :navy, 0.4)
+      end
+    end
   end
 end
 
 sprite :chest, 16, 16, origin: [8, 14] do
-  rect 2, 3, 12, 11, :wood, radius: 2
-  inside do
-    rect 2, 7, 12, 1, :black
-    rim :bottom, :wood_dark
+  layer do                                 # lid
+    rect 1, 3, 14, 5, :wood, radius: 2
     rim :top, :wood_light
-    mirror { rect 3, 3, 1, 11, :yellow }
   end
-  rect 7, 6, 2, 3, :yellow
+  layer do                                 # box
+    rect 1, 8, 14, 6, :wood
+    rim :bottom, :wood_dark
+    line 1, 8, 14, 8, :wood_dark           # shade under the lid
+  end
+  inside { mirror { rect 3, 3, 1, 11, :yellow } }
+  rect 7, 7, 2, 3, :yellow
+  pixel 7, 9, :orange
+  pixel 8, 9, :orange
   outline :black
 end
 

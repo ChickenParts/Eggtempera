@@ -64,7 +64,7 @@ Builtin palettes:
 
 | Verb | Notes |
 |---|---|
-| `frames(tag, count, fps: nil) { \|i, t\| ... }` | `i` is 0, 1, 2...; `t` is `i / count`, so loops close cleanly. |
+| `frames(tag, count, fps: nil, play: :forward) { \|i, t\| ... }` | `i` is 0, 1, 2...; `t` is `i / count`, so loops close cleanly. `play:` tells the game how to run them: `:forward`, `:reverse`, or `:pingpong` for there and back (4 frames play 0 1 2 3 2 1), so draw only the poses going there. |
 | `frame(tag, fps: nil) { ... }` | A single tagged frame. |
 
 Anything drawn before a `frames` block is the starting picture of its frames. Drawing after the last one has no
@@ -195,7 +195,7 @@ Pixel only: `text_width(string)`.
 - `out/NAME.svg` (vector only), `out/NAME.png`: a sprite's frames left to right with no gaps, or a packed sheet. A strip
   over 8192 px wide wraps to more rows, so read positions from the JSON.
 - `out/NAME.json`: Aseprite-style atlas. `frames[]` has `filename` (`coin_0`), `frame` {x, y, w, h} and `duration` in ms;
-  `meta.frameTags` has the tags (`spin`, or `coin_spin` in a sheet of several sprites); `meta.slices` has the pivots.
+  `meta.frameTags` has the tags (`spin`, or `coin_spin` in a sheet of several sprites); `direction` is its `play:`. `meta.slices` has the pivots.
   The PNG is the safe choice for engines. The SVG uses clip paths, masks and blur filters (from `inside`, `rim`,
   `shadow`, `soft:`), which browsers handle but simpler SVG importers may not. For tiles with blurs always use the PNG:
   some renderers fade blurs at the edge of an SVG, which shows as a seam.
@@ -209,6 +209,7 @@ Pixel only: `text_width(string)`.
     px_per_unit: 20,                                          // if declared
     tile: true,                                               // tiles only
     frames: [{ x: 0, y: 0, ms: 125 }], tags: { roll: { first: 0, last: 3 } },   // only with 2 or more frames
+                                              // a tag also has play: "reverse" or "pingpong" if that was asked for
     meta: { axles: 4 },                                       // if declared
   } } }
   ```

@@ -288,6 +288,30 @@ class VectorTest < Minitest::Test
     end
   end
 
+  def test_play_direction_reaches_both_json_files
+    s = script(<<~RUBY)
+      vector(:v, 9, 9) do
+        frames(:there, 2) { circle 4, 4, 2, :a }
+        frames(:both, 3, play: :pingpong) { circle 4, 4, 2, :a }
+        frames(:back, 2, play: :reverse) { circle 4, 4, 2, :a }
+      end
+      variant :w, of: :v, recolor: { a: "#123" }
+      sheet :all
+    RUBY
+    Dir.mktmpdir do |dir|
+      out = Eggtempera::Exporter.new(s, dir).write
+      %w[v w].each { |n| assert_equal %w[forward pingpong reverse], directions("#{dir}/#{n}.json") }
+      assert_equal %w[forward pingpong reverse] * 2, directions("#{dir}/all.json")
+      text = File.read(out[:metadata])
+      assert_equal 2, text.scan("there: { first: 0, last: 1 }").size
+      assert_equal 2, text.scan('both: { first: 2, last: 4, play: "pingpong" }').size
+      assert_equal 2, text.scan('back: { first: 5, last: 6, play: "reverse" }').size
+    end
+    assert_match(/play must be one of :forward :reverse :pingpong/, error("frames(:x, 2, play: :bounce) { }"))
+  end
+
+  def directions(file) = JSON.parse(File.read(file))["meta"]["frameTags"].map { _1["direction"] }
+
   def test_metadata_errors
     assert_match(/px_per_unit must be a number above 0/, assert_raises(Eggtempera::Error) { script("px_per_unit 0") }.message)
     assert_match(/already set to 5/, assert_raises(Eggtempera::Error) { script("px_per_unit 5; px_per_unit 6") }.message)

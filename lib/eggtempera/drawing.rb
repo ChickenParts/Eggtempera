@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 module Eggtempera
-  Frame = Struct.new(:canvas, :tag, :ms)
+  # `play` is the direction of the frame's whole tag.
+  Frame = Struct.new(:canvas, :tag, :ms, :play)
+  PLAY = %i[forward reverse pingpong].freeze
   Sprite = Struct.new(:name, :width, :height, :origin, :frames, :tile, :vector, :px_per_unit, :meta, keyword_init: true) do
-    # [[tag, first, last], ...]
+    # [[tag, first, last], ...]; the direction is frames[first].play
     def tags
       frames.each_index.chunk_while { |a, b| frames[a].tag == frames[b].tag }
             .map { |run| [frames[run.first].tag, run.first, run.last] }
@@ -49,7 +51,7 @@ module Eggtempera
       end
       if @frames.empty?
         end_frame
-        @frames << Frame.new(@canvas, nil, ms(@fps))
+        @frames << Frame.new(@canvas, nil, ms(@fps), :forward)
       end
       @frames
     end
@@ -64,12 +66,13 @@ module Eggtempera
 
     # --- animation ---
 
-    verb "frames(tag, count, fps: nil) { |i, t| ... }", def frames(tag, count, fps: nil, &block)
-      add_frames(tag, size(count, 256), fps, &block)
+    verb "frames(tag, count, fps: nil, play: :forward) { |i, t| ... }", def frames(tag, count, fps: nil, play: :forward, &block)
+      fail!("frames: play must be one of #{PLAY.map(&:inspect).join(' ')}, got #{play.inspect}") unless PLAY.include?(play)
+      add_frames(tag, size(count, 256), fps, play, &block)
     end
 
     verb "frame(tag, fps: nil) { ... }", def frame(tag, fps: nil, &block)
-      add_frames(tag, 1, fps, &block)
+      add_frames(tag, 1, fps, :forward, &block)
     end
 
     def rand(...) = @rng.rand(...)
@@ -123,7 +126,7 @@ module Eggtempera
       (1000.0 / fps).round
     end
 
-    def add_frames(tag, count, fps, &block)
+    def add_frames(tag, count, fps, play, &block)
       fail!("#{calls.last.name}: must be directly inside the sprite block") if calls.size > 1
       fail!("#{calls.last.name}: tag must be a symbol, got #{tag.inspect}") unless tag.is_a?(Symbol)
       fail!("#{calls.last.name}: tag #{tag.inspect} is already used in this sprite") if @frames.any? { _1.tag == tag }
@@ -134,7 +137,7 @@ module Eggtempera
         begin_frame
         stage.instance_exec(i, i.fdiv(count), &block)
         end_frame
-        @frames << Frame.new(@canvas, tag, ms(fps || @fps))
+        @frames << Frame.new(@canvas, tag, ms(fps || @fps), play)
       end
     ensure
       @canvas = base if base

@@ -52,7 +52,10 @@ module Eggtempera
       if sprite.frames.size > 1
         _, rects, = place([sprite], 0, sprite.frames.size * sprite.width)
         out[:frames] = sprite.frames.zip(rects).map { |f, r| { x: r[:x], y: r[:y], ms: f.ms } }
-        out[:tags] = sprite.tags.to_h { |tag, first, last| [tag, { first: first, last: last }] }
+        out[:tags] = sprite.tags.to_h do |tag, first, last|
+          play = sprite.frames[first].play
+          [tag, { first: first, last: last, play: (play.to_s unless play == :forward) }.compact]
+        end
       end
       out[:meta] = sprite.meta unless sprite.meta.empty?
       out
@@ -200,7 +203,7 @@ module Eggtempera
           size: { w: width * n, h: height * n }, scale: n.to_s,
           frameTags: sprites.flat_map do |s|
             s.tags.map do |tag, a, b|
-              { name: "#{prefix[s]}#{tag}", from: starts[s] + a, to: starts[s] + b, direction: "forward" }
+              { name: "#{prefix[s]}#{tag}", from: starts[s] + a, to: starts[s] + b, direction: s.frames[a].play.to_s }
             end
           end,
           slices: sprites.map do |s|

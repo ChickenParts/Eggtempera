@@ -13,13 +13,14 @@ part :slime do |w, h, mood|
     rect 0, 15, width, 3, :clear
     rim :bottom, :goo_dark, width: 2
     rim :right, :goo_dark
-    ellipse x + 2, y + 1, 4, 2, :goo_light
+    ellipse x + 2, y + 1, 4, 2, :goo_light unless mood == :hurt
     outline :ink
   end
   eye = y + h / 2
   mirror do
     if mood == :hurt
-      line 5, eye, 6, eye + 1, :ink
+      polyline [[6, eye - 2], [7, eye - 1], [6, eye]], :ink   # > <
+      pixel 8, eye + 2, :ink
     else
       rect 5, eye, 2, 2, :ink
       pixel 5, eye, :white
@@ -32,7 +33,7 @@ sprite :green_slime, 18, 18, origin: [9, 16], fps: 6 do
     squash = wave(t)
     slime 12 + squash * 2, 9 - squash, :calm
   end
-  frame(:hurt) { slime 14, 6, :hurt }
+  frame(:hurt) { slime 14, 7, :hurt }
 end
 
 variant :lava_slime, of: :green_slime, recolor: { goo: :lava, goo_dark: :lava_dark, goo_light: :lava_light }

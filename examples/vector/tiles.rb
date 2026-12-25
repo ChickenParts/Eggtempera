@@ -12,8 +12,8 @@ end
 
 vector :grass, 256, 256, tile: true, meta: { walkable: true, footstep: "grass" } do
   rect 0, 0, 256, 256, :grass
-  blob [[200, 30], [290, 50], [300, 120], [230, 150], [180, 90]], alpha(:grass_light, 0.35)
-  blob [[40, 190], [110, 200], [90, 280], [10, 270]], alpha(:grass_dark, 0.25)
+  # Keep big shapes faint: strong ones give the repeat away.
+  14.times { |i| ellipse rand(256), rand(256), 50 + rand(50), 24 + rand(24), alpha(i.even? ? :grass_light : :grass_dark, 0.12) }
   tuft 60, 70
   tuft 4, 160, 1.2
   tuft 150, 252, color: :grass_light
@@ -24,17 +24,23 @@ vector :grass, 256, 256, tile: true, meta: { walkable: true, footstep: "grass" }
   end
 end
 
+# A lumpy stone about w x h, centered on x, y.
+part :cobble do |x, y, w, h, color|
+  layer do
+    blob 8.times.map { |i| [x + polar(0, 0, w / 2 + rand(5), i * 45)[0], y + polar(0, 0, h / 2 + rand(5), i * 45)[1]] }, color
+    rim :bottom, :stone_dark, width: 9, soft: 2
+    rim :top, alpha("#ffffff", 0.3), width: 5, soft: 1
+  end
+end
+
 vector :cobbles, 256, 256, tile: true, meta: { walkable: true, footstep: "stone" } do
   rect 0, 0, 256, 256, darken(:stone_dark, 0.35)
-  4.times do |row|
-    3.times do |col|
-      x = col * 85.33 + row.odd?.then { _1 ? 42 : 0 }
-      y = row * 64
-      layer do
-        rect x + rand(3), y + rand(3), 76 + rand(5), 54 + rand(5), %i[stone stone_light stone].sample(random: Random.new(row * 3 + col)), radius: 20
-        rim :bottom, :stone_dark, width: 9, soft: 2
-        rim :top, alpha("#ffffff", 0.35), width: 5
-      end
+  rows = [[70, 52, 74, 60], [56, 78, 54, 68], [76, 58, 66, 56], [54, 70, 60, 72]]   # stone widths; each row adds up to 256
+  rows.each_with_index do |widths, row|
+    x = row.odd? ? 30 : 0
+    widths.each do |w|
+      cobble x + w / 2, row * 64 + 30 + rand(5), w - 10, 52, mix(:stone, :stone_light, rand(5) * 0.1)
+      x += w
     end
   end
 end
