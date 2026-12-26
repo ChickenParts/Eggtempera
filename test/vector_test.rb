@@ -113,6 +113,54 @@ class VectorTest < Minitest::Test
     assert_operator right[2], :>, 220
   end
 
+  def test_grain_textures_only_the_shapes
+    pixel = at("rect 20, 20, 60, 60, :a; grain :b, size: 3, contrast: 20")
+    inside = (22..77).to_a.product((22..77).to_a).map { |x, y| pixel[x, y] }.tally
+    assert_operator inside["a"], :>, 300
+    assert_operator inside["b"], :>, 300
+    assert_equal ".", pixel[10, 50]
+    assert_match(/no filled shapes/, warnings("grain :b"))
+    assert_match(/fraction 0..1/, error("rect 0, 0, 9, 9, :a; grain :b, amount: 2"))
+  end
+
+  def test_grain_amount_and_size
+    share = ->(amount) { image = at("rect 0, 0, 100, 100, :a; grain :b, size: 2, contrast: 20, amount: #{amount}"); (0...2500).count { image[_1 % 50, _1 / 50] == "b" } }
+    few, half, most = [0.2, 0.5, 0.8].map(&share)
+    assert_operator few, :<, half
+    assert_operator half, :<, most
+    # Wide specks: neighbors across match more often than neighbors down
+    image = at("rect 0, 0, 100, 100, :a; grain :b, size: [40, 2], contrast: 20")
+    spots = (0..98).to_a.product((0..98).to_a)
+    across = spots.count { |x, y| image[x, y] == image[x + 1, y] }
+    down = spots.count { |x, y| image[x, y] == image[x, y + 1] }
+    assert_operator across, :>, down
+  end
+
+  def test_grain_is_seamless_on_tiles
+    canvas = script("vector(:t, 128, 128, tile: true) { rect 0, 0, 128, 128, :a; grain :b, size: [20, 6], contrast: 3 }").sprites[:t].frames[0].canvas
+    image = ChunkyPNG::Image.from_blob(Eggtempera::Raster.frame(canvas, 128, 128, 1, true))
+    red = ->(x, y) { ChunkyPNG::Color.r(image[x, y]) }
+    step = ->(pairs) { pairs.sum { |a, b| (red[*a] - red[*b]).abs }.fdiv(pairs.size) }
+    all = (0..127).to_a
+    { across: [step[all.map { [[127, _1], [0, _1]] }], step[all.map { [[63, _1], [64, _1]] }]],
+      down: [step[all.map { [[_1, 127], [_1, 0]] }], step[all.map { [[_1, 63], [_1, 64]] }]] }.each do |way, (seam, middle)|
+      assert_operator seam, :<, middle * 2 + 4, way
+    end
+  end
+
+  def test_grain_color_follows_variants
+    s = script("vector(:v, 9, 9) { rect 0, 0, 9, 9, :a; grain :c }\nvariant :w, of: :v, recolor: { c: :b }")
+    assert_includes s.sprites[:w].frames[0].canvas.colors.keys, 0x0000ffff
+  end
+
+  def test_layers_blend
+    { multiply: "#000000", screen: "#ffff00", normal: "c" }.each do |mode, want|
+      pixel = at("rect 0, 0, 100, 100, :a; layer(blend: :#{mode}) { rect 0, 0, 50, 100, :c }")
+      assert_equal [want, "a"], [pixel[25, 50].sub(/\A(#\h{6})ff\z/, '\1'), pixel[75, 50]], mode
+    end
+    assert_match(/:multiply/, error("layer(blend: :burn) { }"))
+  end
+
   def test_variant_remakes_derived_shades
     s = script("vector(:v, 9, 9) { circle 4, 4, 2, darken(:a, 0.5); circle 4, 4, 1, alpha(darken(:a, 0.5), 0.5) }\nvariant :w, of: :v, recolor: { a: :b }")
     assert_equal [0x000080ff, 0x00008080], s.sprites[:w].frames[0].canvas.colors.keys

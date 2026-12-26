@@ -97,11 +97,12 @@ A color can also be a gradient: `linear(:a, :b, ..., dir: :down)` (`:up :left :r
 | `outline color, width: 4` | Around the outside of everything in the layer, and behind it. Leave a margin for it. Shows through translucent shapes; use the shape's own `outline:` there. |
 | `shadow color, dx: 0, dy: 8, blur: 8, spread: 0` | Behind the layer. For a glow: `dx: 0, dy: 0` with some `spread:`. |
 | `rim side, color, width: 8, soft: 0` | Shades the edge of the layer's filled shapes facing `:top :bottom :left :right :top_left :top_right :bottom_left :bottom_right`. Shapes merge into one silhouette; to shade one, give it its own `layer`. `soft:` blurs the inner side. Strokes (`line`, `curve`...) are not shaded. |
+| `grain color, size: 8, amount: 0.5, contrast: 4, seed: 0` | Texture on the layer's filled shapes: specks of `color`, about `size:` px, covering about `amount:` of them. `size: [90, 3]` stretches them, for wood grain, straw, grass, fur or brushed metal. `contrast:` 1 is misty, 10 is crisp. Stack a few with different colors, sizes and seeds. Seamless on tiles. |
 
 | Block | Notes |
 |---|---|
 | `inside(*colors) { ... }` | Draw only within filled shapes already in the layer, or only those of the given colors. |
-| `layer(opacity: 1.0, blur: 0) { ... }` | Groups drawing. Scopes `outline`, `shadow`, `rim` and `inside`. |
+| `layer(opacity: 1.0, blur: 0, blend: :normal) { ... }` | Groups drawing. Scopes `outline`, `shadow`, `rim`, `grain` and `inside`. `blend:` is how it mixes with what is below: `:multiply` darkens (shade over texture), `:screen` lightens (glows), `:overlay` and `:soft_light` add contrast. |
 | `at(dx, dy) { ... }` | Offset. |
 | `rotate(degrees, about: [w/2, h/2]) { ... }` | |
 | `scale(sx, sy = sx, about: [w/2, h/2]) { ... }` | |
@@ -111,7 +112,7 @@ A color can also be a gradient: `linear(:a, :b, ..., dir: :down)` (`:up :left :r
 
 - Passes cover what the layer holds **so far**, so call them after the shapes.
 - `about:` defaults to the center of the canvas, even inside `at`.
-- Light turns with the art: a `layer` inside `mirror` or `rotate` has its `rim` and `shadow` flipped or turned too. To keep
+- Light turns with the art: a `layer` inside `mirror` or `rotate` has its `rim`, `shadow` and `grain` flipped or turned too. To keep
   the light fixed, put the `layer` outside and transform only the shapes within it.
 
 Also: `polar(cx, cy, r, degrees)` gives an `[x, y]`, handy for spikes, petals and gears.
@@ -197,7 +198,7 @@ Pixel only: `text_width(string)`.
 - `out/NAME.json`: Aseprite-style atlas. `frames[]` has `filename` (`coin_0`), `frame` {x, y, w, h} and `duration` in ms;
   `meta.frameTags` has the tags (`spin`, or `coin_spin` in a sheet of several sprites); `direction` is its `play:`. `meta.slices` has the pivots.
   The PNG is the safe choice for engines. The SVG uses clip paths, masks and blur filters (from `inside`, `rim`,
-  `shadow`, `soft:`), which browsers handle but simpler SVG importers may not. For tiles with blurs always use the PNG:
+  `shadow`, `soft:`, `grain`), which browsers handle but simpler SVG importers may not. For tiles with blurs always use the PNG:
   some renderers fade blurs at the edge of an SVG, which shows as a seam.
 - `out/NAME@2x.png` and `.json`: with `--density 1,2`, vectors only. The JSON is scaled to match.
 - `out/SCRIPT.json5`: one file for the whole render, named after the script, made for game loaders. In 1x pixels:

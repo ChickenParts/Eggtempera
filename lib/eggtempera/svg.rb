@@ -44,13 +44,16 @@ module Eggtempera
   # A gradient fill. Stops are 0xRRGGBBAA colors, evenly spaced.
   Gradient = Struct.new(:tag, :attrs, :stops)
 
+  # Noise that turns a flat color into a texture. width and height are the size of its specks.
+  Grain = Struct.new(:width, :height, :amount, :contrast, :seed, :tile)
+
   # One shape. `points` trace its edge (nil if unknown) and are used for bounds only.
   Leaf = Struct.new(:tag, :attrs, :fill, :stroke, :width, :points, :text, :site, :bleed, :everywhere, keyword_init: true)
 
   # role: nil for normal content, :outline / :shadow / :shade for passes, which
   # later passes treat differently. clip and cut are lists of [leaf, matrix].
   class Group
-    attr_accessor :children, :matrix, :role, :opacity, :blur, :clip, :cut, :soft
+    attr_accessor :children, :matrix, :role, :opacity, :blur, :clip, :cut, :soft, :grain, :blend
 
     def initialize(children = [], matrix: Matrix::IDENTITY, **opts)
       @children = children
@@ -186,6 +189,9 @@ module Eggtempera
       attrs[:"clip-path"] = "url(##{clip(node.clip)})" if node.clip
       attrs[:mask] = "url(##{cut(node.cut, node.soft, node.clip)})" if node.cut
       attrs[:filter] = "url(##{blur(node.blur, node.children.flat_map { |c| c.is_a?(Leaf) ? [[c, Matrix::IDENTITY]] : c.leaves })})" if node.blur&.positive?
+      return "#{pad}<g#{write(attrs)}>\n#{textured(node, depth + 1)}#{pad}</g>\n" if node.grain
+
+      attrs[:style] = "mix-blend-mode:#{node.blend.to_s.tr('_', '-')}" if node.blend
       inner = node.children.map { render(_1, depth + 1) }.join
       "#{pad}<g#{write(attrs)}>\n#{inner}#{pad}</g>\n"
     end
@@ -259,6 +265,46 @@ module Eggtempera
 
       x1, y1, x2, y2 = boxes.transpose.each_with_index.map { |v, i| i < 2 ? (v.min - margin).floor : (v.max + margin).ceil }
       { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }
+    end
+
+    def textured(node, depth)
+      cover = node.children.first
+      box = cover.attrs
+      return grainy(cover, box, node.grain, depth) unless node.grain.tile
+
+      # Noise doesn't repeat, and librsvg ignores stitchTiles. So near the left and top edges, fade
+      # into the noise from just past the right and bottom edges, which is what comes before them.
+      pad = "  " * depth
+      [0, 1].product([0, 1]).map do |i, j|
+        moved = box.merge(x: box[:x] + i * box[:width], y: box[:y] + j * box[:height])
+        shift = write(transform: transform(Matrix.translate(-i * box[:width], -j * box[:height])))
+        "#{pad}<g mask=\"url(##{fade(box, :x, i)})\"><g mask=\"url(##{fade(box, :y, j)})\"><g#{shift}>\n" \
+          "#{grainy(cover, moved, node.grain, depth + 1)}#{pad}</g></g></g>\n"
+      end.join
+    end
+
+    # Opaque at one edge and gone a quarter of the way in (near: 1), or the reverse.
+    def fade(box, axis, near)
+      far = axis == :x ? { x2: 0.25, y2: 0 } : { x2: 0, y2: 0.25 }
+      stops = [near, 1 - near].each_with_index.map { |o, i| "<stop#{write(offset: i, 'stop-color': '#fff', 'stop-opacity': o)}/>" }.join
+      ramp = define("<linearGradient#{write(x1: 0, y1: 0, **far)}>#{stops}</linearGradient>")
+      define("<mask#{write(maskUnits: 'userSpaceOnUse', **box)}><rect#{write(**box, fill: "url(##{ramp})")}/></mask>")
+    end
+
+    def grainy(cover, box, grain, depth)
+      flat = cover.dup.tap { _1.attrs = box }
+      "#{'  ' * depth}<g filter=\"url(##{grain(grain, box)})\">#{leaf(flat)}</g>\n"
+    end
+
+    # The noise becomes the opacity of whatever color it is applied to. Fractal noise bunches
+    # around the middle, so `amount` moves a threshold through the part that is really used.
+    def grain(g, box)
+      frequency = [g.width, g.height].map { format("%.6f", 0.5 / _1) }.join(" ")
+      threshold = 0.5 + (0.5 - g.amount) * 0.6
+      mask = "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 #{SVG.number(g.contrast)} #{SVG.number(0.5 - threshold * g.contrast)}"
+      define("<filter#{write(filterUnits: 'userSpaceOnUse', **box, 'color-interpolation-filters': 'sRGB')}>" \
+             "<feTurbulence#{write(type: 'fractalNoise', baseFrequency: frequency, numOctaves: 3, seed: g.seed)}/>" \
+             "<feColorMatrix#{write(values: mask, result: 'n')}/><feComposite#{write(in: 'SourceGraphic', in2: 'n', operator: 'in')}/></filter>")
     end
 
     def blur(amount, list)
