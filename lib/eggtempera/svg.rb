@@ -45,6 +45,7 @@ module Eggtempera
   Gradient = Struct.new(:tag, :attrs, :stops)
 
   # Noise that turns a flat color into a texture. width and height are the size of its specks.
+  # tile: nil, or how far a tile's texture must carry on past its edges, for blurs.
   Grain = Struct.new(:width, :height, :amount, :contrast, :seed, :tile)
 
   # One shape. `points` trace its edge (nil if unknown) and are used for bounds only.
@@ -106,6 +107,7 @@ module Eggtempera
         end
       end
       dup.tap do |g|
+        g.grain = grain&.dup&.tap { _1.tile = margin > 1 ? margin : 0 }
         g.clip = clip&.flat_map { |l, own| repeat[l, own, margin] }
         g.cut = cut&.flat_map { |l, own| repeat[l, own, margin + 3 * (soft || 0) * Matrix.zoom(m)] }
         g.children = children.flat_map do |c|
@@ -279,42 +281,77 @@ module Eggtempera
 
     def textured(node, depth)
       cover = node.children.first
-      box = cover.attrs
-      return grainy(cover, box, node.grain, depth) unless node.grain.tile
+      grain = node.grain
+      return grainy(cover, grain, depth) unless grain.tile
 
-      # Noise doesn't repeat, and librsvg ignores stitchTiles. So near the left and top edges, fade
-      # into the noise from just past the right and bottom edges, which is what comes before them.
-      pad = "  " * depth
-      [0, 1].product([0, 1]).map do |i, j|
-        moved = box.merge(x: box[:x] + i * box[:width], y: box[:y] + j * box[:height])
-        shift = write(transform: transform(Matrix.translate(-i * box[:width], -j * box[:height])))
-        "#{pad}<g mask=\"url(##{fade(box, :x, i)})\"><g mask=\"url(##{fade(box, :y, j)})\"><g#{shift}>\n" \
-          "#{grainy(cover, moved, node.grain, depth + 1)}#{pad}</g></g></g>\n"
+      w, h = cover.attrs.values_at(:width, :height)
+      across, down = [w, h].map { |side| (-(grain.tile.fdiv(side).ceil)..grain.tile.fdiv(side).ceil).to_a }
+      cell = seamless(cover, grain, depth + 1)
+      down.product(across).map do |y, x|
+        "#{'  ' * depth}<g#{write(transform: transform(Matrix.translate(x * w, y * h)))}>\n#{cell}#{'  ' * depth}</g>\n"
       end.join
     end
 
-    # Opaque at one edge and gone a quarter of the way in (near: 1), or the reverse.
-    def fade(box, axis, near)
+    def grainy(cover, grain, depth)
+      box = cover.attrs
+      filter = define("<filter#{write(filterUnits: 'userSpaceOnUse', **box, 'color-interpolation-filters': 'sRGB')}>#{turbulence(grain)}" \
+                      "<feColorMatrix#{write(values: "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 #{threshold(grain)}", result: 'n')}/>" \
+                      "<feComposite#{write(in: 'SourceGraphic', in2: 'n', operator: 'in')}/></filter>")
+      "#{'  ' * depth}<g filter=\"url(##{filter})\">#{leaf(cover)}</g>\n"
+    end
+
+    # Noise doesn't repeat, and librsvg ignores stitchTiles. So near the left and top edges, fade
+    # into the noise from just past the right and bottom edges, which is what comes before them.
+    # Fade the raw noise, as opaque grays, and only then turn it into specks: fading finished
+    # specks would wash them out.
+    def seamless(cover, grain, depth)
+      box = cover.attrs
+      pad = "  " * depth
+      rows = [0, 1].map do |j|
+        noise = [0, 1].map { |i| raw(box, grain, i, j) }
+        "#{noise[0]}<g mask=\"url(##{fade(box, :x) { _1 }})\">#{noise[1]}</g>"
+      end
+      # Mixing two noises brings them closer to the middle, by up to 0.71. Bring the rest as close
+      # with a layer of gray, or the fades would have softer specks. `raw` made up for it beforehand.
+      even = ->(f) { 1 - Math.sqrt(0.5) / Math.hypot(f, 1 - f) }
+      grays = %i[x y].map { |axis| "#{pad}  <rect#{write(**box, fill: '#808080', mask: "url(##{fade(box, axis, &even)})")}/>\n" }
+      color = cover.fill
+      tint = [24, 16, 8].map { |shift| "0 0 0 0 #{SVG.number(((color >> shift) & 255) / 255.0)}" }.join("  ")
+      specks = define("<filter#{write(filterUnits: 'userSpaceOnUse', **box, 'color-interpolation-filters': 'sRGB')}>" \
+                      "<feColorMatrix#{write(values: "#{tint}  #{threshold(grain).sub(' ', ' 0 0 0 ')}")}/></filter>")
+      opacity = color.allbits?(255) ? nil : (color & 255) / 255.0
+      "#{pad}<g#{write(filter: "url(##{specks})", opacity: opacity)}>\n#{pad}  #{rows[0]}\n" \
+        "#{pad}  <g mask=\"url(##{fade(box, :y) { _1 }})\">#{rows[1]}</g>\n#{grays.join}#{pad}</g>\n"
+    end
+
+    # The noise i cells right and j cells down, as grays with twice the contrast.
+    def raw(box, grain, i, j)
+      moved = box.merge(x: box[:x] + i * box[:width], y: box[:y] + j * box[:height])
+      gray = Array.new(3, "0 0 0 2 -0.5").join("  ")
+      filter = define("<filter#{write(filterUnits: 'userSpaceOnUse', **moved, 'color-interpolation-filters': 'sRGB')}>#{turbulence(grain)}" \
+                      "<feColorMatrix#{write(values: "#{gray}  0 0 0 0 1")}/></filter>")
+      "<g#{write(transform: transform(Matrix.translate(-i * box[:width], -j * box[:height])))}><rect#{write(**moved, filter: "url(##{filter})")}/></g>"
+    end
+
+    # A mask over the first quarter of the box. The block turns how much of the far noise shows
+    # there, from 1 at the edge to 0, into an opacity.
+    def fade(box, axis)
       far = axis == :x ? { x2: 0.25, y2: 0 } : { x2: 0, y2: 0.25 }
-      stops = [near, 1 - near].each_with_index.map { |o, i| "<stop#{write(offset: i, 'stop-color': '#fff', 'stop-opacity': o)}/>" }.join
+      stops = (0..16).map { |i| "<stop#{write(offset: i / 16.0, 'stop-color': '#fff', 'stop-opacity': yield(1 - i / 16.0))}/>" }.join
       ramp = define("<linearGradient#{write(x1: 0, y1: 0, **far)}>#{stops}</linearGradient>")
       define("<mask#{write(maskUnits: 'userSpaceOnUse', **box)}><rect#{write(**box, fill: "url(##{ramp})")}/></mask>")
     end
 
-    def grainy(cover, box, grain, depth)
-      flat = cover.dup.tap { _1.attrs = box }
-      "#{'  ' * depth}<g filter=\"url(##{grain(grain, box)})\">#{leaf(flat)}</g>\n"
+    def turbulence(grain)
+      frequency = [grain.width, grain.height].map { format("%.6f", 0.5 / _1) }.join(" ")
+      "<feTurbulence#{write(type: 'fractalNoise', baseFrequency: frequency, numOctaves: 3, seed: grain.seed)}/>"
     end
 
-    # The noise becomes the opacity of whatever color it is applied to. Fractal noise bunches
-    # around the middle, so `amount` moves a threshold through the part that is really used.
-    def grain(g, box)
-      frequency = [g.width, g.height].map { format("%.6f", 0.5 / _1) }.join(" ")
-      threshold = 0.5 + (0.5 - g.amount) * 0.6
-      mask = "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 #{SVG.number(g.contrast)} #{SVG.number(0.5 - threshold * g.contrast)}"
-      define("<filter#{write(filterUnits: 'userSpaceOnUse', **box, 'color-interpolation-filters': 'sRGB')}>" \
-             "<feTurbulence#{write(type: 'fractalNoise', baseFrequency: frequency, numOctaves: 3, seed: g.seed)}/>" \
-             "<feColorMatrix#{write(values: mask, result: 'n')}/><feComposite#{write(in: 'SourceGraphic', in2: 'n', operator: 'in')}/></filter>")
+    # The noise becomes the opacity of whatever color it is applied to: a factor and an offset for it.
+    # Fractal noise bunches around the middle, so `amount` moves a threshold through the part that is really used.
+    def threshold(grain)
+      level = 0.5 + (0.5 - grain.amount) * 0.6
+      "#{SVG.number(grain.contrast)} #{SVG.number(0.5 - level * grain.contrast)}"
     end
 
     def blur(amount, list)

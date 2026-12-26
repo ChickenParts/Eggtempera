@@ -172,7 +172,7 @@ module Eggtempera
             end
       cover = Leaf.new(tag: :rect, attrs: { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] },
                        fill: paint, bleed: true, everywhere: true)
-      texture = Grain.new(across, down, amount, contrast, seed, @tile)
+      texture = Grain.new(across, down, amount, contrast, seed, @tile ? 0 : nil)
       @canvas.children << Group.new([Group.new([cover], matrix: space, grain: texture)], role: :shade, clip: shapes)
     end
 

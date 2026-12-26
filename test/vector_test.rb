@@ -148,6 +148,36 @@ class VectorTest < Minitest::Test
     end
   end
 
+  # Fading noise across a tile's edges must not wash out its specks there.
+  def test_grain_is_even_across_tiles
+    [0.3, 0.5, 0.7].each do |amount|
+      blue = tile_blues("rect 0, 0, 256, 256, :a; grain :b, size: 4, contrast: 10, amount: #{amount}")
+      parts = { left: [0...64, 64...256], top: [64...256, 0...64], middle: [64...256, 64...256] }.transform_values do |xs, ys|
+        values = ys.flat_map { |y| blue[y][xs] }
+        mean = values.sum.fdiv(values.size)
+        [mean, Math.sqrt(values.sum { (_1 - mean)**2 }.fdiv(values.size))]
+      end
+      %i[left top].each do |side|
+        parts[side].zip(parts[:middle]).each { |edge, middle| assert_in_delta middle, edge, 14, "#{side}, amount #{amount}" }
+      end
+    end
+  end
+
+  def test_blurred_grain_has_no_seams
+    blue = tile_blues("rect 0, 0, 256, 256, :a; layer(blur: 6) { rect 0, 0, 256, 256, :a; grain :b, size: 3, contrast: 4, amount: 0.6 }")
+    mean = ->(values) { values.sum.fdiv(values.size) }
+    middle = mean[blue[64...192].flat_map { _1[64...192] }]
+    { top: blue[0], bottom: blue[-1], left: blue.map(&:first), right: blue.map(&:last) }.each do |side, line|
+      assert_in_delta middle, mean[line], 12, side
+    end
+  end
+
+  # Rows of blue values of a 256 px tile.
+  def tile_blues(body)
+    canvas = script("vector(:t, 256, 256, tile: true) { #{body} }").sprites[:t].frames[0].canvas
+    ChunkyPNG::Image.from_blob(Eggtempera::Raster.frame(canvas, 256, 256, 1, true)).pixels.map { ChunkyPNG::Color.b(_1) }.each_slice(256).to_a
+  end
+
   def test_grain_color_follows_variants
     s = script("vector(:v, 9, 9) { rect 0, 0, 9, 9, :a; grain :c }\nvariant :w, of: :v, recolor: { c: :b }")
     assert_includes s.sprites[:w].frames[0].canvas.colors.keys, 0x0000ffff
