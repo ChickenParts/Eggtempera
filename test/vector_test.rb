@@ -161,6 +161,18 @@ class VectorTest < Minitest::Test
     assert_match(/:multiply/, error("layer(blend: :burn) { }"))
   end
 
+  def test_transparent_stops_fade_without_darkening
+    # Halfway to clear, a color is half see-through and still itself.
+    [":clear", "'#ff000000'", "'#00ff0000'", "alpha(:a, 0)"].each do |clear|
+      pixel = at("rect 0, 0, 100, 100, linear(:a, #{clear}, dir: :right)")
+      assert_match(/\A#f[ef]0000[78]\h\z/, pixel[50, 50], clear)
+    end
+    # Between two colors, each side fades in its own.
+    pixel = at("rect 0, 0, 100, 100, linear(:a, :clear, :b, dir: :right)")
+    assert_match(/\A#f[ef]0000/, pixel[25, 50])
+    assert_match(/\A#0000f[ef]/, pixel[75, 50])
+  end
+
   def test_variant_remakes_derived_shades
     s = script("vector(:v, 9, 9) { circle 4, 4, 2, darken(:a, 0.5); circle 4, 4, 1, alpha(darken(:a, 0.5), 0.5) }\nvariant :w, of: :v, recolor: { a: :b }")
     assert_equal [0x000080ff, 0x00008080], s.sprites[:w].frames[0].canvas.colors.keys
