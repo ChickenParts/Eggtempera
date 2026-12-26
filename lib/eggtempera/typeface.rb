@@ -41,29 +41,79 @@ module Eggtempera
       end
     end
 
-    def row(string) = @rows[string] ||= measure(string.tr("\t", " "))
+    def row(string) = rows([string]).first
+
+    # Starting rsvg-convert is the slow part, so ask for everything new in one go.
+    def rows(strings)
+      strings = strings.map { _1.tr("\t", " ") }
+      fresh = strings.uniq.reject { @rows.key?(_1) }
+      check_used if fresh.any? && !@used
+      blank, inked = fresh.partition { _1.strip.empty? }
+      measure(inked)
+      blank.each { @rows[_1] = Row.new("", [], blank_width(_1)) }
+      strings.map { @rows[_1] }
+    end
+
+    # { [a, b] => units to move b when it follows a }, for pairs that need it.
+    def kerning(chars)
+      shapes = chars.zip(rows(chars)).to_h { |char, row| [char, numbers(row.data)] }.reject { |_, shape| shape.empty? }
+      pairs = shapes.keys.product(shapes.keys)
+      # A few processes at once; each takes thousands of pairs.
+      found = pairs.each_slice([pairs.size.ceildiv(4), 1].max).map do |part|
+        Thread.new { outlines(part.map { |a, b| element(a + b) }.join) }.tap { _1.report_on_exception = false }
+      end.flat_map(&:value)
+      raise Error, "rsvg-convert gave unexpected outlines for letter pairs" unless found.size == pairs.size
+
+      pairs.zip(found).each_with_object({}) do |((a, b), data), out|
+        shift = shift_of(numbers(data), shapes[a], shapes[b])
+        out[[a, b]] = shift - @rows[a].width if shift && (shift - @rows[a].width).abs > 1
+      end
+    end
 
     private
 
-    def measure(string)
-      check_used unless @used
-      return Row.new("", [], 0) if string.empty?
-      # Spaces draw nothing to measure, so put them between two letters-worth of ink.
-      return Row.new("", [], measure("#{probe}#{string}#{probe}").width - measure(probe * 2).width) if string.strip.empty?
+    def numbers(data) = data.scan(PAIR).map { |x, y| [x.to_f, y.to_f] }
+
+    # How far b was moved, or nil if the pair is not simply a, then b: a ligature, say.
+    def shift_of(both, a, b)
+      return unless both.size == a.size + b.size
+
+      shift = both[a.size][0] - MIDDLE - b[0][0]
+      same = ->(point, want, dx) { (point[0] - MIDDLE - dx - want[0]).abs < 1.5 && (point[1] - MIDDLE - want[1]).abs < 1.5 }
+      shift if a.each_with_index.all? { |p, i| same[both[i], p, 0] } && b.each_with_index.all? { |p, i| same[both[a.size + i], p, shift] }
+    end
+
+    def element(string, anchor = "start")
+      %(<text x="#{MIDDLE}" y="#{MIDDLE}" font-size="#{EM}" font-family="x" xml:space="preserve" text-anchor="#{anchor}">#{CGI.escapeHTML(string)}</text>)
+    end
+
+    def measure(strings)
+      return if strings.empty?
 
       # The same text starting and ending at 0: the shift between them is its width.
-      place = %(x="#{MIDDLE}" y="#{MIDDLE}" font-size="#{EM}" font-family="x" xml:space="preserve")
-      paths = outlines(%w[start end].map { %(<text #{place} text-anchor="#{_1}">#{CGI.escapeHTML(string)}</text>) }.join)
-      return Row.new("", [], 0) if string.match?(/\A[\s\p{Cf}]*\z/) && paths.empty?
-      raise Error, "drew nothing for #{string.inspect}; the font file may be damaged" if paths.empty?
+      paths = outlines(strings.flat_map { [element(_1), element(_1, "end")] }.join)
+      # Something drew nothing, so the rest can't be told apart: find it one at a time.
+      return strings.each { measure([_1]) } if strings.size > 1 && paths.size != 2 * strings.size
+      return @rows[strings[0]] = Row.new("", [], 0) if paths.empty? && strings[0].match?(/\A[\s\p{Cf}]*\z/)
+      raise Error, "drew nothing for #{strings[0].inspect}; the font file may be damaged" if paths.empty?
 
-      plain = paths.size == 2 && paths.none? { _1.match?(/[^MLCZ\d\s.,+-]/) }
-      raise Error, "rsvg-convert gave unexpected outlines for #{string.inspect}" unless plain
+      plain = paths.size == 2 * strings.size && paths.none? { _1.match?(/[^MLCZ\d\s.,+-]/) }
+      raise Error, "rsvg-convert gave unexpected outlines for #{strings[0].inspect}" unless plain
 
-      first, last = paths.map { Path.trace(_1) }
-      width = first.map(&:first).min - last.map(&:first).min
-      Row.new(paths[0].gsub(PAIR) { "#{SVG.number($1.to_f - MIDDLE)} #{SVG.number($2.to_f - MIDDLE)}" },
-              first.map { |x, y| [x - MIDDLE, y - MIDDLE] }, width)
+      strings.zip(paths.each_slice(2)) do |string, (start, finish)|
+        first, last = [start, finish].map { Path.trace(_1) }
+        width = first.map(&:first).min - last.map(&:first).min
+        @rows[string] = Row.new(start.gsub(PAIR) { "#{SVG.number($1.to_f - MIDDLE)} #{SVG.number($2.to_f - MIDDLE)}" },
+                                first.map { |x, y| [x - MIDDLE, y - MIDDLE] }, width)
+      end
+    end
+
+    # Spaces leave nothing to measure, so put them between two characters that do.
+    def blank_width(string)
+      return 0 if string.empty?
+
+      with, without = rows(["#{probe}#{string}#{probe}", probe * 2])
+      with.width - without.width
     end
 
     # Any character that should leave ink. Icon fonts have theirs far past the letters.
@@ -78,8 +128,7 @@ module Eggtempera
     # librsvg skips a font it finds broken, and draws the same boxes as with no font at all.
     def check_used
       @used = true
-      letter = %(<text x="#{MIDDLE}" y="#{MIDDLE}" font-size="#{EM}" font-family="x">#{CGI.escapeHTML(probe)}</text>)
-      with, without = [config, config(empty: true)].map { |setup| outlines(letter, setup) }
+      with, without = [config, config(empty: true)].map { |setup| outlines(element(probe), setup) }
       raise Error, "cannot use this font file; it may be damaged" if with == without
     end
 

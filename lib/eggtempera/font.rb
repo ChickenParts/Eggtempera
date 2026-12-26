@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 module Eggtempera
-  # 3x5 pixel font. Each glyph is five octal digits, one per row, 4-2-1 = left-middle-right.
+  # The built-in pixel fonts. :small is 3x5, capitals only, every character 4 px along.
+  # :big is up to 5x7 with lowercase, plus 2 rows for tails, and each character takes the width it needs.
   module Font
+    # Five octal digits, one per row, 4-2-1 = left-middle-right.
     GLYPHS = {
       "A" => "25755", "B" => "65656", "C" => "34443", "D" => "65556", "E" => "74647",
       "F" => "74644", "G" => "34553", "H" => "55755", "I" => "72227", "J" => "11152",
@@ -17,17 +19,129 @@ module Eggtempera
       "'" => "22000", "#" => "57575", "*" => "05250", "<" => "12421", ">" => "42124"
     }.freeze
 
+    # One glyph per line, its rows from the top. The baseline is under the seventh row.
+    BIG = <<~'GLYPHS'.lines(chomp: true).to_h { |line| [line[0], line[2..].split] }.merge(" " => ["..."]).freeze
+      A .###. #...# #...# ##### #...# #...# #...#
+      B ####. #...# #...# ####. #...# #...# ####.
+      C .###. #...# #.... #.... #.... #...# .###.
+      D ####. #...# #...# #...# #...# #...# ####.
+      E ##### #.... #.... ####. #.... #.... #####
+      F ##### #.... #.... ####. #.... #.... #....
+      G .###. #...# #.... #.### #...# #...# .###.
+      H #...# #...# #...# ##### #...# #...# #...#
+      I ### .#. .#. .#. .#. .#. ###
+      J ..### ...#. ...#. ...#. ...#. #..#. .##..
+      K #...# #..#. #.#.. ##... #.#.. #..#. #...#
+      L #.... #.... #.... #.... #.... #.... #####
+      M #...# ##.## #.#.# #.#.# #...# #...# #...#
+      N #...# ##..# #.#.# #..## #...# #...# #...#
+      O .###. #...# #...# #...# #...# #...# .###.
+      P ####. #...# #...# ####. #.... #.... #....
+      Q .###. #...# #...# #...# #.#.# #..#. .##.#
+      R ####. #...# #...# ####. #.#.. #..#. #...#
+      S .#### #.... #.... .###. ....# ....# ####.
+      T ##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..
+      U #...# #...# #...# #...# #...# #...# .###.
+      V #...# #...# #...# #...# #...# .#.#. ..#..
+      W #...# #...# #...# #.#.# #.#.# ##.## #...#
+      X #...# #...# .#.#. ..#.. .#.#. #...# #...#
+      Y #...# #...# .#.#. ..#.. ..#.. ..#.. ..#..
+      Z ##### ....# ...#. ..#.. .#... #.... #####
+      a . . .###. ....# .#### #...# .####
+      b #.... #.... ####. #...# #...# #...# ####.
+      c . . .### #... #... #... .###
+      d ....# ....# .#### #...# #...# #...# .####
+      e . . .###. #...# ##### #.... .###.
+      f ..## .#.. #### .#.. .#.. .#.. .#..
+      g . . .#### #...# #...# #...# .#### ....# .###.
+      h #.... #.... ####. #...# #...# #...# #...#
+      i # . # # # # #
+      j ..# . ..# ..# ..# ..# ..# ..# ##.
+      k #... #... #..# #.#. ##.. #.#. #..#
+      l #. #. #. #. #. #. .#
+      m . . ##.#. #.#.# #.#.# #.#.# #.#.#
+      n . . ####. #...# #...# #...# #...#
+      o . . .###. #...# #...# #...# .###.
+      p . . ####. #...# #...# #...# ####. #.... #....
+      q . . .#### #...# #...# #...# .#### ....# ....#
+      r . . #.## ##.. #... #... #...
+      s . . .#### #.... .###. ....# ####.
+      t .#.. .#.. #### .#.. .#.. .#.. ..##
+      u . . #...# #...# #...# #...# .####
+      v . . #...# #...# #...# .#.#. ..#..
+      w . . #...# #...# #.#.# #.#.# .#.#.
+      x . . #...# .#.#. ..#.. .#.#. #...#
+      y . . #...# #...# #...# #...# .#### ....# .###.
+      z . . ##### ...#. ..#.. .#... #####
+      0 .###. #...# #..## #.#.# ##..# #...# .###.
+      1 ..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.
+      2 .###. #...# ....# ...#. ..#.. .#... #####
+      3 ##### ...#. ..#.. ...#. ....# #...# .###.
+      4 ...#. ..##. .#.#. #..#. ##### ...#. ...#.
+      5 ##### #.... ####. ....# ....# #...# .###.
+      6 ..##. .#... #.... ####. #...# #...# .###.
+      7 ##### ....# ...#. ..#.. .#... .#... .#...
+      8 .###. #...# #...# .###. #...# #...# .###.
+      9 .###. #...# #...# .#### ....# ...#. .##..
+      ! # # # # # . #
+      " #.# #.# #.#
+      # .#.#. .#.#. ##### .#.#. ##### .#.#. .#.#.
+      $ ..#.. .#### #.#.. .###. ..#.# ####. ..#..
+      % ##..# ##..# ...#. ..#.. .#... #..## #..##
+      & .##.. #..#. #.#.. .#... #.#.# #..#. .##.#
+      ' # # #
+      ( ..# .#. #.. #.. #.. .#. ..#
+      ) #.. .#. ..# ..# ..# .#. #..
+      * . ..#.. #.#.# .###. #.#.# ..#..
+      + . ..#.. ..#.. ##### ..#.. ..#..
+      , . . . . . .# .# #.
+      - . . . ####
+      . . . . . . . #
+      / ....# ....# ...#. ..#.. .#... #.... #....
+      : . . # . . . #
+      ; . . .# . . .# .# #.
+      < ...# ..#. .#.. #... .#.. ..#. ...#
+      = . . #### . ####
+      > #... .#.. ..#. ...# ..#. .#.. #...
+      ? .###. #...# ....# ...#. ..#.. . ..#..
+      @ .###. #...# #.### #.#.# #.### #.... .###.
+      [ ### #.. #.. #.. #.. #.. ###
+      \ #.... #.... .#... ..#.. ...#. ....# ....#
+      ] ### ..# ..# ..# ..# ..# ###
+      ^ ..#.. .#.#. #...#
+      _ . . . . . . . #####
+      ` #. .#
+      { ..# .#. .#. #.. .#. .#. ..#
+      | # # # # # # # # #
+      } #.. .#. .#. ..# .#. .#. #..
+      ~ . . .#..# #.#.# #..#.
+    GLYPHS
+
+    # top of the capitals to the baseline, and one line to the next
+    SIZES = { small: { ascent: 5, line: 6 }, big: { ascent: 7, line: 10 } }.freeze
+
     module_function
 
-    def width(string) = [string.lines(chomp: true).map(&:size).max.to_i * 4 - 1, 0].max
+    def glyph(char, font = :small) = font == :big ? BIG[char] : GLYPHS[char.upcase]
 
-    # Points for a string, 4px per character and 6px per line. Yields unknown characters.
-    def points(string)
-      string.upcase.lines(chomp: true).each_with_index.flat_map do |line, row|
-        line.each_char.with_index.flat_map do |char, col|
-          glyph = GLYPHS[char] || yield(char)
-          glyph.each_char.with_index.flat_map do |bits, y|
-            (0..2).select { |x| bits.to_i[2 - x] == 1 }.map { |x| [col * 4 + x, row * 6 + y] }
+    # How far a character moves the next one.
+    def advance(char, font = :small) = font == :big ? BIG[char].to_a.map(&:size).max.to_i + 1 : 4
+
+    def width(string, font = :small)
+      [string.lines(chomp: true).map { |line| line.each_char.sum { advance(_1, font) } }.max.to_i - 1, 0].max
+    end
+
+    # Points for a string, y down from the top of the capitals. Yields unknown characters.
+    def points(string, font = :small)
+      string.lines(chomp: true).each_with_index.flat_map do |line, row|
+        x = 0
+        line.each_char.flat_map do |char|
+          left = x
+          x += advance(char, font)
+          rows = glyph(char, font) || yield(char)
+          rows = rows.each_char.map { format("%03b", _1.to_i).tr("01", ".#") } if rows.is_a?(String)
+          rows.each_with_index.flat_map do |dots, y|
+            dots.each_char.with_index.filter_map { |dot, i| [left + i, row * SIZES[font][:line] + y] if dot == "#" }
           end
         end
       end

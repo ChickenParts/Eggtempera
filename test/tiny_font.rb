@@ -5,18 +5,21 @@ module TinyFont
   module_function
 
   # boxes: { "A" => [left, bottom, right, top, width] }
-  def build(boxes)
+  # kern: { "AB" => -50 }
+  def build(boxes, kern: {})
     codes = [32, *boxes.keys.map(&:ord)]
     shapes = [nil, nil, *boxes.values]
     outlines = shapes.map { |b| b ? box(*b.first(4)) : "" }
     offsets = outlines.each_with_object([0]) { |o, list| list << list.last + o.bytesize }
     widths = [500, 300, *boxes.values.map(&:last)]
+    pairs = kern.map { |pair, by| [*pair.chars.map { |c| codes.index(c.ord) + 1 }, by & 0xFFFF] }.sort
     pack({
       "cmap" => [0, 1, 3, 1].pack("n*") + [12].pack("N") + cmap(codes),
       "glyf" => outlines.join,
       "head" => [1, 0, 1, 0, 0, 0x5F0F3CF5].pack("nnnnNN") + [0, 1000].pack("nn") + "\0" * 16 + [0, 0, 1000, 1000, 0, 8, 2, 1, 0].pack("n*"),
       "hhea" => [1, 0, 800, 65_336, 0, 1000, 0, 0, 1000, 1, 0, 0, 0, 0, 0, 0, 0, shapes.size].pack("n*"),
       "hmtx" => widths.zip(shapes).flat_map { |w, b| [w, b ? b[0] : 0] }.pack("n*"),
+      **(pairs.empty? ? {} : { "kern" => [0, 1, 0, 14 + 6 * pairs.size, 1, pairs.size, 6, 0, 0, *pairs.flatten].pack("n*") }),
       "loca" => offsets.pack("N*"),
       "maxp" => [1, 0, shapes.size, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0].pack("n*")
     })

@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Eggtempera
-  Sheet = Struct.new(:name, :sprites, :padding)
+  # font: what a game needs to set text, on a font sheet; chars: the character each sprite shows.
+  Sheet = Struct.new(:name, :sprites, :padding, :font, :chars)
 
   # `self` at the top level of a script file.
   class Script
@@ -25,7 +26,7 @@ module Eggtempera
 
     def run(source)
       stage.instance_eval(source, path, 1)
-      fail!("script defines no drawings. Add: vector :name, 512, 512 do ... end") if sprites.empty?
+      fail!("script defines no drawings. Add: vector :name, 512, 512 do ... end") if sprites.empty? && sheets.empty?
       self
     end
 
@@ -51,6 +52,7 @@ module Eggtempera
     verb "font :name, \"file.ttf\"", def font(name, file)
       fail!("font: name must be a symbol like :title, got #{name.inspect}") unless name.is_a?(Symbol)
       fail!("font: #{name.inspect} is already defined") if fonts.key?(name)
+      fail!("font: #{name.inspect} is a built-in pixel font, pick another name") if Font::SIZES.key?(name)
       # Next to the script, wherever it is run from.
       full = File.expand_path(file.to_s, path == "(stdin)" ? Dir.pwd : File.dirname(path))
       fail!("font: no file at #{full}") unless File.file?(full)
@@ -114,6 +116,28 @@ module Eggtempera
       @sheets[name] = Sheet.new(name, list, pad)
     end
 
+    verb "font_sheet(name, font, size: 32, color: \"#fff\", chars: \" \"..\"~\", margin: 0, padding: 1, kerning: true) { passes }",
+         def font_sheet(name, font, size: nil, color: "#fff", chars: nil, margin: 0, padding: 1, kerning: true, &passes)
+           claim(name)
+           choose(kerning, [true, false])
+           margin, padding = ints(margin, padding)
+           fail!("font_sheet: margin and padding must be 0 or more") if margin.negative? || padding.negative?
+           face = Font::SIZES.key?(font) ? font : fonts[font]
+           known = fonts.keys + Font::SIZES.keys
+           face || fail!("font_sheet: unknown font #{font.inspect}.#{Eggtempera.suggest(font, known)} Use :small, :big, or one loaded with font :title, \"title.ttf\"")
+           fail!("font_sheet: size: is for loaded fonts; #{font.inspect} has one size") if size && face.is_a?(Symbol)
+           size ||= 32
+           fail!("font_sheet: size must be a number above 0, got #{size.inspect}") unless size.is_a?(Numeric) && size.real? && size.positive? && size.to_f.finite?
+           begin
+             list = sheet_chars(font, face, chars)
+             @sheets[name] = FontSheet.new(self, name, font, face, size, list).sheet(color, margin, padding, kerning, &passes)
+           rescue Error => e
+             e.site ? raise : fail!("font_sheet: #{e.message}")
+           end
+           spill = spilled(name)
+           note("#{site}: font_sheet: #{spill} the letter cells of #{name.inspect} and is cut off. Use a bigger margin:") if spill
+         end
+
     def find_sprite(name)
       sprites[name] || yield("unknown sprite #{name.inspect}.#{Eggtempera.suggest(name, sprites.keys)} " \
                              "Defined so far: #{sprites.empty? ? 'none' : sprites.keys.map(&:inspect).join(' ')}")
@@ -174,6 +198,26 @@ module Eggtempera
       @sprites[name] = Sprite.new(name: name, width: w, height: h, origin: origin, frames: frames, tile: tile,
                                    vector: painter == VectorPainter,
                                    px_per_unit: own_scale, meta: meta.transform_keys(&:to_s))
+    end
+
+    # Without chars:, whatever the font has of plain ASCII.
+    def sheet_chars(font, face, chars)
+      list = (chars || (" ".."~")).then { _1.is_a?(Range) ? _1.to_a : _1.to_s.chars }.uniq
+      lacks = face.is_a?(Symbol) ? list.reject { Font.glyph(_1, face) } : face.missing(list.join)
+      return list - lacks unless chars
+
+      fail!("font_sheet: chars must be a string or a range of single characters") if list.empty? || list.any? { !_1.is_a?(String) || _1.size != 1 || _1.match?(/[[:cntrl:]]/) }
+      fail!("font_sheet: font #{font.inspect} has no #{lacks.map(&:inspect).join(' ')}") if lacks.any?
+      list
+    end
+
+    # Overflow is reported per canvas size, and here every letter has its own. Say it once instead.
+    def spilled(name)
+      vector, @overflows = @overflows.partition { |key, _| key[0] == name }.map(&:to_h)
+      pixel, @clips = @clips.partition { |key, _| key[0] == name }.map(&:to_h)
+      return "drawing goes #{vector.values.flat_map(&:values).max.ceil} px past" if vector.any?
+
+      "drawing puts #{pixel.values.sum { _1[:clipped] }} px outside" if pixel.any?
     end
 
     def check_scale(number)

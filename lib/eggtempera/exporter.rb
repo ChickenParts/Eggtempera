@@ -21,16 +21,31 @@ module Eggtempera
         describe(s).merge(pack(s.name, [s], 0, s.frames.size * s.width), preview: preview(s, preview_scale))
       end
       sheets = together(@script.sheets.values) do |s|
-        packed = pack(s.name, s.sprites, s.padding)
-        { name: s.name, **packed, preview: sheet_preview(s, preview_scale) }
+        packed = pack(s.name, s.sprites, s.padding, atlas: !s.font)
+        { name: s.name, kind: s.font ? :font : :sheet, **packed, preview: sheet_preview(s, preview_scale) }
       end
-      metadata = save("#{metadata_name}.json5", JSON5.write(sprites: @script.sprites.transform_values { metadata(_1) }))
+      metadata = save("#{metadata_name}.json5", JSON5.write(everything))
       warnings = @script.warnings
-      if @script.sprites.values.any?(&:vector) && !raster?
+      if drawings.any?(&:vector) && !raster?
         warnings += ["rsvg-convert is not installed, so vector drawings were saved as SVG only. " \
                      "Install librsvg (librsvg2-bin on Debian and Ubuntu) for PNGs and previews"]
       end
       { ok: true, sprites: sprites, sheets: sheets, metadata: metadata, warnings: warnings }
+    end
+
+    def everything
+      fonts = @script.sheets.select { |_, s| s.font }.transform_values { font_metadata(_1) }
+      { sprites: @script.sprites.transform_values { metadata(_1) }, fonts: (fonts unless fonts.empty?) }.compact
+    end
+
+    # What a game needs to set text with a font sheet, in 1x pixels from the pen on the baseline.
+    def font_metadata(sheet)
+      _, rects, = place(sheet.sprites, sheet.padding)
+      spots = sheet.chars.zip(rects).to_h
+      info = sheet.font
+      chars = info[:chars].to_h { |char, c| [char, { **(spots[char] || { x: 0, y: 0, w: 0, h: 0 }), **c }] }
+      out = { images: images(sheet.name, sheet.sprites.first.vector), **info, chars: chars }
+      out[:kerning].empty? ? out.except(:kerning) : out
     end
 
     def describe(sprite)
@@ -44,8 +59,7 @@ module Eggtempera
 
     # What a game needs to load one sprite. Everything is in 1x pixels.
     def metadata(sprite)
-      densities = !sprite.vector ? [1] : raster? ? @densities : []
-      out = { images: densities.to_h { |n| [n.to_s, "#{file_name(sprite.name, n)}.png"] },
+      out = { images: images(sprite.name, sprite.vector),
               w: sprite.width, h: sprite.height, origin_x: sprite.origin[0], origin_y: sprite.origin[1],
               px_per_unit: sprite.px_per_unit || @script.scale }.compact
       out[:tile] = true if sprite.tile
@@ -62,6 +76,13 @@ module Eggtempera
     end
 
     private
+
+    def drawings = @script.sprites.values + @script.sheets.values.select(&:font).flat_map(&:sprites)
+
+    def images(name, vector)
+      densities = !vector ? [1] : raster? ? @densities : []
+      densities.to_h { |n| [n.to_s, "#{file_name(name, n)}.png"] }
+    end
 
     # Named after the script, so several can render into one folder.
     def metadata_name = @script.path == "(stdin)" ? "stdin" : File.basename(@script.path, ".*")
@@ -86,7 +107,7 @@ module Eggtempera
     # A renderer's buffers are as big as the whole image for every masked shape, so
     # big sheets are slow in one go. Draw each frame once, small, and join them.
     def rasterize_frames
-      jobs = @script.sprites.values.select(&:vector).flat_map { |s| s.frames.product(@densities).map { |f, n| [s, f, n] } }
+      jobs = drawings.select(&:vector).flat_map { |s| s.frames.product(@densities).map { |f, n| [s, f, n] } }
       pngs = together(jobs) do |s, f, n|
         Raster.frame(f.canvas, s.width, s.height, n, s.tile)
       end
@@ -131,10 +152,10 @@ module Eggtempera
       save("preview/#{sheet.name}.png", png)
     end
 
-    def pack(name, sprites, pad, limit = nil)
+    def pack(name, sprites, pad, limit = nil, atlas: true)
       items, rects, width, height = place(sprites, pad, limit)
       picture = compose(items, rects, width, height)
-      return files(name, PNG.encode(picture), atlas(name, sprites, items, rects, width, height)) if picture.is_a?(Canvas)
+      return files(name, PNG.encode(picture), (atlas(name, sprites, items, rects, width, height) if atlas)) if picture.is_a?(Canvas)
 
       svg = SVG.document(picture, width, height)
       out = { svg: save("#{name}.svg", svg) }
@@ -145,13 +166,13 @@ module Eggtempera
         png = if items.size == 1 then @frame_pngs[items[0][1]][n]
               else Raster.png(SVG.document(montage(items, rects, n), width, height), width * n, height * n)
               end
-        files(file, png, atlas(file, sprites, items, rects, width, height, n))
+        files(file, png, (atlas(file, sprites, items, rects, width, height, n) if atlas))
       end
       out.merge(made.first, made.size > 1 ? { densities: @densities.zip(made).to_h } : {})
     end
 
     def files(file, png, json)
-      { png: save("#{file}.png", png), json: save("#{file}.json", "#{JSON.pretty_generate(json)}\n") }
+      { png: save("#{file}.png", png), json: json && save("#{file}.json", "#{JSON.pretty_generate(json)}\n") }.compact
     end
 
     # Shelf packing in declaration order. A sprite's frames share one row unless

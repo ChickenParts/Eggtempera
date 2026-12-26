@@ -34,6 +34,19 @@ class PixelTest < Minitest::Test
     assert_equal %w[.a. a.a aaa a.a a.a], draw("text 0, 0, 'a', :a", 3, 5)
   end
 
+  def test_big_font
+    assert_equal %w[a...... ....... a..aaaa a.a...a a.a...a a.a...a a..aaaa ......a ...aaa.],
+                 draw("text 0, 0, 'ig', :a, font: :big", 7, 9)
+    chars = (" ".."~").to_a
+    assert_equal chars.sort, Eggtempera::Font::BIG.keys.sort
+    shapes = chars.map { Eggtempera::Font.points(_1, :big).sort }
+    assert_equal shapes, shapes.uniq
+    Eggtempera::Font::BIG.each { |char, rows| assert rows.size <= 9 && rows.all? { _1.size <= 5 && _1.match?(/\A[.#]+\z/) }, char }
+    assert_equal [1, 7, 7, 0], ["i", "ig", "ig\nW", ""].map { Eggtempera::Font.width(_1, :big) }
+    assert_match(/font: :big has it/, error("sprite(:s, 9, 9) { text 0, 0, '@', :a }"))
+    assert_match(/must be :small or :big/, error("sprite(:s, 9, 9) { text 0, 0, 'a', :a, font: :huge }"))
+  end
+
   def test_passes
     assert_equal %w[..... ..b.. .bab. ..b.. .....], draw("pixel 2, 2, :a; outline :b")
     assert_equal %w[..... .bbb. .bab. .bbb. .....], draw("pixel 2, 2, :a; outline :b, corners: true")

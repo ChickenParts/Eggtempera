@@ -72,11 +72,13 @@ module Eggtempera
       paint(points)
     end
 
-    verb "text x, y, string, color, scale: 1", def text(x, y, string, color, scale: 1)
+    verb "text x, y, string, color, scale: 1, font: :small", def text(x, y, string, color, scale: 1, font: :small)
+      check_font(font)
       x, y = ints(x, y)
       s = size(scale, 64)
-      points = Font.points(string.to_s) do |char|
-        fail!("text: no glyph for #{char.inspect}. Available: #{Font::GLYPHS.keys.join}")
+      points = Font.points(string.to_s, font) do |char|
+        hint = " font: :big has it." if Font.glyph(char, :big)
+        fail!("text: no glyph for #{char.inspect}.#{hint} Available: #{(font == :big ? Font::BIG : Font::GLYPHS).keys.join}")
       end
       paint(points.flat_map { |px, py| grid(x + px * s, y + py * s, s, s) }, rgba(color))
     end
@@ -222,9 +224,20 @@ module Eggtempera
 
     # Smooth loop over t in 0..1: 0 -> amount -> 0 -> -amount -> 0, rounded to pixels.
     def wave(t, amount = 1, phase: 0) = (Math.sin((t + phase) * 2 * Math::PI) * amount).round(6).round
-    def text_width(string, scale: 1) = Font.width(string.to_s) * scale
+
+    def text_width(string, scale: 1, font: :small)
+      check_font(font)
+      Font.width(string.to_s, font) * scale
+    end
 
     private
+
+    def check_font(font)
+      return if Font::SIZES.key?(font)
+
+      loaded = " Fonts loaded from files only work in vector drawings." if script.fonts.key?(font)
+      fail!("text: font must be :small or :big here, got #{font.inspect}.#{loaded}")
+    end
 
     def blank = Canvas.new(@width, @height)
 

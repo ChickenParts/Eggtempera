@@ -413,7 +413,7 @@ module Eggtempera
       string = string.to_s.encode("UTF-8")
       lacks = face.missing(string)
       fail!("#{verb}: font #{font.inspect} has no #{lacks.map(&:inspect).join(' ')}") if lacks.any?
-      string.lines(chomp: true).map { face.row(_1) }
+      face.rows(string.lines(chomp: true))
     rescue EncodingError, ArgumentError
       fail!("#{verb}: the string is not valid text")
     rescue Error => e

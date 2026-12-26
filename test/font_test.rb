@@ -9,7 +9,7 @@ require_relative "tiny_font"
 class FontTest < Minitest::Test
   parallelize_me!
 
-  FONT = TinyFont.build("A" => [100, 0, 600, 700, 700], "B" => [0, 0, 400, 500, 400], "e" => [0, 0, 100, 100, 100], "\u0301" => [0, 0, 100, 100, 100])
+  FONT = TinyFont.build({ "A" => [100, 0, 600, 700, 700], "B" => [0, 0, 400, 500, 400], "e" => [0, 0, 100, 100, 100], "\u0301" => [0, 0, 100, 100, 100] })
 
   # Scripts live in their own folder with the font beside them.
   def script(source, font: FONT, load: 'font :f, "tiny.ttf"')
@@ -96,8 +96,90 @@ class FontTest < Minitest::Test
     assert_match(/cut short/, error("", font: FONT[0..-41]))
   end
 
+  KERNED = TinyFont.build({ "A" => [100, 0, 600, 700, 700], "B" => [-20, -100, 400, 500, 400], "g" => [0, -200, 300, 400, 350] }, kern: { "AB" => -150, "BA" => 60 })
+
+  # Sets text the way a game would: from the metadata and the packed image, nothing else.
+  def set_text(image, info, string, x, y, width, height)
+    out = ChunkyPNG::Image.new(width, height)
+    before = nil
+    string.each_char do |char|
+      c = info[:chars][char]
+      x += info.dig(:kerning, before, char) || 0
+      out.compose!(image.crop(c[:x], c[:y], c[:w], c[:h]), (x + c[:dx]).round, y + c[:dy]) if c[:w].positive?
+      x += c[:advance]
+      before = char
+    end
+    out
+  end
+
+  def export(s)
+    Dir.mktmpdir do |dir|
+      out = Eggtempera::Exporter.new(s, dir).write
+      yield Eggtempera::Exporter.new(s, dir).everything[:fonts], ->(name) { ChunkyPNG::Image.from_file("#{dir}/#{name}.png") }, out, dir
+    end
+  end
+
+  def test_font_sheet_sets_the_same_text
+    s = script(<<~RUBY, font: KERNED)
+      vector(:want, 300, 150) { text 10, 100, "AB gBA", :a, size: 100, font: :f }
+      font_sheet :plain, :f, size: 100, color: :a
+      font_sheet :roomy, :f, size: 100, color: :a, margin: 7, padding: 3
+      font_sheet :loose, :f, size: 100, color: :a, kerning: false
+    RUBY
+    export(s) do |fonts, image|
+      want = image[:want].pixels
+      assert_equal({ "A" => { "B" => -15.0 }, "B" => { "A" => 6.0 } }, fonts[:plain][:kerning])
+      %i[plain roomy].each { |n| assert_equal want, set_text(image[n], fonts[n], "AB gBA", 10, 100, 300, 150).pixels, n }
+      refute fonts[:loose].key?(:kerning)
+      refute_equal want, set_text(image[:loose], fonts[:loose], "AB gBA", 10, 100, 300, 150).pixels
+      assert_equal [100, 120.0, 70, 20], fonts[:plain].values_at(:size, :line_height, :ascent, :descent)
+      assert_equal [" ", "A", "B", "g"], fonts[:plain][:chars].keys
+    end
+  end
+
+  def test_pixel_font_sheets_set_the_same_text
+    %i[small big].each do |font|
+      s = script("sprite(:want, 90, 20) { text 3, 4, 'Egg #1, jay!', :a, font: #{font.inspect} }\nfont_sheet :sheet, #{font.inspect}, color: :a, margin: 1")
+      export(s) do |fonts, image|
+        info = fonts[:sheet]
+        assert_equal image[:want].pixels, set_text(image[:sheet], info, "Egg #1, jay!", 3, 4 + info[:size], 90, 20).pixels, font
+      end
+    end
+  end
+
+  def test_font_sheet_passes_and_files
+    s = script("font_sheet(:out, :f, size: 100, chars: 'AB', margin: 10) { |c| outline(c == 'A' ? :b : :c, width: 10) }")
+    export(s) do |fonts, image, out, dir|
+      a, b = fonts[:out][:chars].values_at("A", "B")
+      assert_equal %w[blue lime], [a, b].map { ChunkyPNG::Color.to_hex(image[:out][_1[:x] + 5, _1[:y] + _1[:h] - 25], false) }.map { { "#0000ff" => "blue", "#00ff00" => "lime" }[_1] }
+      assert_equal %w[out.png out.svg preview t.json5], Dir.children(dir).sort
+      assert_equal :font, out[:sheets][0][:kind]
+      assert_match(/fonts: \{\n    out: \{\n      images: \{ "1": "out.png" \}/, File.read("#{dir}/t.json5"))
+      assert_empty out[:warnings]
+    end
+  end
+
+  def test_font_sheet_mistakes
+    fails = ->(line) { assert_raises(Eggtempera::Error) { script(line) }.message }
+    assert_match(/t.rb:3: font_sheet: unknown font :g/, fails["font_sheet :x, :g"])
+    assert_match(/font :f has no "z"/, fails["font_sheet :x, :f, chars: 'Az'"])
+    assert_match(/font :small has no "~"/, fails["font_sheet :x, :small, chars: 'a~'"])
+    assert_match(/size: is for loaded fonts/, fails["font_sheet :x, :big, size: 9"])
+    assert_match(/chars must be/, fails["font_sheet :x, :f, chars: ''"])
+    assert_match(/none of the characters draw/, fails["font_sheet :x, :f, chars: ' '"])
+    assert_match(/animation frames/, fails["font_sheet(:x, :f) { frames(:a, 2) { circle 4, 4, 1, :a } }"])
+    assert_match(/unknown color :zip/, fails["font_sheet :x, :f, color: :zip"])
+    assert_match(/built-in pixel font/, fails["font :big, 'tiny.ttf'"])
+    assert_match(/already defined/, fails["font_sheet :x, :f\nfont_sheet :x, :f"])
+    [["font_sheet(:x, :f, size: 50) { outline :b, width: 6 }", /goes 6 px past the letter cells of :x/], ["font_sheet(:x, :big) { pixel(-1, 0, :b) }", /puts \d+ px outside the letter cells of :x/]].each do |line, want|
+      warnings = script(line).warnings
+      assert_equal 1, warnings.size
+      assert_match want, warnings[0]
+    end
+  end
+
   def test_icon_fonts
-    icons = TinyFont.build("\uE0A0" => [100, 0, 600, 700, 700])
+    icons = TinyFont.build({ "\uE0A0" => [100, 0, 600, 700, 700] })
     drawn = script("vector(:v, 100, 100) { text 0, 90, \"\\uE0A0\", :a, size: 100, font: :f }", font: icons)
     assert_equal [10, 20, 50, 70], drawn.sprites[:v].frames[0].canvas.bounds
   end

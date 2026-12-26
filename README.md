@@ -17,6 +17,7 @@ What makes it suit agents:
 - **Output is repeatable.** The same script gives the same pixels.
 - **Output is game-shaped.** SVG and PNG strips or packed sheets, with Aseprite-style JSON holding frames, durations, tags and pivots,
   plus one JSON5 file per render with sizes, origins, world scale and your own values.
+- **It does text.** Your own fonts as vector shapes, two built-in pixel fonts, and font sheets with kerning for games to set text with.
 
 Scripts are ordinary Ruby and are **not sandboxed**. Run untrusted ones in a container.
 

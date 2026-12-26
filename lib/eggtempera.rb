@@ -2,7 +2,7 @@
 
 # Eggtempera: a drawing DSL for agents making game assets, in vectors or pixels.
 module Eggtempera
-  VERSION = "0.2.0"
+  VERSION = "0.3.0"
 
   # A mistake in a script. Messages say where it happened and how to fix it.
   class Error < StandardError
@@ -35,6 +35,7 @@ require_relative "eggtempera/svg"
 require_relative "eggtempera/path"
 require_relative "eggtempera/typeface"
 require_relative "eggtempera/vector_painter"
+require_relative "eggtempera/font_sheet"
 require_relative "eggtempera/script"
 require_relative "eggtempera/json5"
 require_relative "eggtempera/exporter"

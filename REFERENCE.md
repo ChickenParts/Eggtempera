@@ -54,6 +54,7 @@ PNGs of vectors, and font files, need `rsvg-convert`; without it you get SVG onl
 | `variant name, of: sprite, recolor: { from => to }, meta: {}` | Palette swap of every frame, including gradients and shades made from a swapped color with `alpha`, `darken`, `lighten` or `mix`. `ramp` shades are separate colors: map each one. |
 | `part(name) { \|args\| ... }` | Reusable drawing. Call it like a verb: `eye 3, 4`. Arguments can have defaults: `{ \|x, y, r = 5, color: :ink\| ... }`. |
 | `sheet name, [sprite, ...], padding: 1` | Packs sprites into one PNG + JSON. No list = all so far. Packed in order; one sprite's frames share a row. Pixel and vector drawings need separate sheets. |
+| `font_sheet(name, font, size: 32, color: "#fff", chars: " ".."~", margin: 0, padding: 1, kerning: true) { passes }` | A font as an image for the game to set text with; positions and spacing go in the JSON5. See "Font sheets". |
 
 Builtin palettes:
 
@@ -138,7 +139,7 @@ Numbers are rounded to whole pixels. `:clear` erases. `outline:` on a shape is a
 | `circle cx, cy, r, color, outline: nil` | `2r + 1` px wide. Use halves for even widths: `circle 7.5, 7.5, 3.5` is 8 wide. |
 | `polygon [[x, y], ...], color, outline: nil` | |
 | `art x, y, text, "#" => color, ...` | One character per pixel. `.` and space are transparent. |
-| `text x, y, string, color, scale: 1` | 3x5 font, uppercase, 4 px per character. |
+| `text x, y, string, color, scale: 1, font: :small` | `x, y` is the top left. `:small` is 3x5, uppercase only, 4 px per character, 6 px per line. `:big` is up to 5x7 with lowercase and all of ASCII, plus 2 px for tails, 10 px per line; widths vary. |
 
 ```ruby
 art 0, 0, <<~ART, "o" => :red, "#" => :ink   # start rows with "." not spaces: <<~ strips indents
@@ -187,11 +188,28 @@ These look at what is already drawn. They ignore `at` and `mirror`, except `floo
 3. `outline` last, in the same `layer` as the thing it outlines.
 4. Look at the preview, then at 1x: if it does not read small, simplify.
 
+## Font sheets
+
+```
+font :title, "title.ttf"
+font_sheet :score, :title, size: 48, chars: "0123456789:+", margin: 8 do
+  inside { rect 0, 0, width, height, linear(:gold, :red) }
+  outline :ink, width: 5
+end
+font_sheet(:tiny, :big, margin: 1) { outline :ink }     # the pixel fonts work too: :small or :big
+```
+
+- The optional block runs on every letter after it is drawn, and gets the character: `{ |char| ... }`. All cells are equally tall, so a
+  gradient over `height` lines up. Give outlines, shadows and glows a `margin:`, or they are cut off.
+- Draw letters in white (the default) to tint them in the game.
+- `chars:` is a string or range. Without it you get what the font has of ASCII. `size:` is for loaded fonts only.
+- Kerning is measured for every pair of characters, so it gets slow past a few hundred. `kerning: false` skips it.
+
 ## Values
 
 Everywhere: `width`, `height`, `rand`, `wave(t, amount = 1, phase: 0)` (a smooth loop: 0, amount, 0, -amount; whole pixels in
 pixel drawings), and colors: `lighten(color, 0.2)`, `darken(color, 0.2)`, `mix(a, b, 0.5)`, `alpha(color, 0.5)`.
-`text_width(string)` works in both, but vector drawings need `font:` too.
+`text_width(string)` works in both. Vector drawings need `font:` too; pixel drawings take `scale:` and `font: :big`.
 
 ## Output
 
@@ -216,4 +234,17 @@ pixel drawings), and colors: `lighten(color, 0.2)`, `darken(color, 0.2)`, `mix(a
     meta: { axles: 4 },                                       // if declared
   } } }
   ```
+  With a `font_sheet` there is also `fonts`. Positions are from the pen, which sits on the baseline:
+
+  ```json5
+  { fonts: { score: {
+    images: { "1": "score.png" },
+    size: 48, line_height: 57.6,              // from one baseline to the next
+    ascent: 34, descent: 1,                   // how far the letters reach above and below the baseline, without margin
+    chars: { A: { x: 0, y: 0, w: 46, h: 51, dx: -8, dy: -42, advance: 27.4 } },   // a space has w: 0 and only moves the pen
+    kerning: { A: { V: -4.1 } },              // extra space between A and a V after it; left out if there is none
+  } } }
+  ```
+
+  For each character: `pen_x += kerning[previous][char] or 0`, draw its cell at `pen_x + dx, pen_y + dy`, `pen_x += advance`.
 - `out/preview/NAME.png`: for looking at only. Not a game asset.
