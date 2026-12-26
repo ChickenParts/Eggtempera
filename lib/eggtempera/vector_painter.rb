@@ -6,6 +6,7 @@ module Eggtempera
   class VectorPainter < Drawing
     VALUES = (superclass::VALUES + %i[linear radial polar]).freeze
     SIDES = Painter::SIDES
+    BLENDS = %i[normal multiply screen overlay soft_light].freeze
     WHOLE = { cx: 0.5, cy: 0.5, r: 0.5 }.freeze
 
     def initialize(...)
@@ -152,6 +153,29 @@ module Eggtempera
       @canvas.children << shade
     end
 
+    verb "grain color, size: 8, amount: 0.5, contrast: 4, seed: 0", def grain(color, size: 8, amount: 0.5, contrast: 4, seed: 0)
+      across, down = size.is_a?(Array) ? pairs([size], 1).first : [size, size]
+      positive(across, down, contrast)
+      unit(amount)
+      int(seed)
+      paint = solid(color)
+      shapes = filled
+      expect(shapes.any?, "found no filled shapes in this layer")
+      return if shapes.empty?
+
+      # A tile's texture must line up with its edges, so there it ignores the layer's own placement.
+      space = back
+      space = Matrix.multiply(space, Matrix.invert(@base)) if @tile
+      boxes = shapes.map { |l, m| Group.box(l, Matrix.multiply(Matrix.invert(space), m)) }
+      box = if @tile || boxes.include?(nil) then [0, 0, @width, @height]
+            else boxes.transpose.each_with_index.map { |v, i| i < 2 ? v.min.floor : v.max.ceil }
+            end
+      cover = Leaf.new(tag: :rect, attrs: { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] },
+                       fill: paint, bleed: true, everywhere: true)
+      texture = Grain.new(across, down, amount, contrast, seed, @tile ? 0 : nil)
+      @canvas.children << Group.new([Group.new([cover], matrix: space, grain: texture)], role: :shade, clip: shapes)
+    end
+
     # --- blocks ---
 
     verb "at(dx, dy) { ... }", def at(dx, dy, &block)
@@ -193,12 +217,13 @@ module Eggtempera
       end
     end
 
-    verb "layer(opacity: 1.0, blur: 0) { ... }", def layer(opacity: 1.0, blur: 0, &block)
+    verb "layer(opacity: 1.0, blur: 0, blend: :normal) { ... }", def layer(opacity: 1.0, blur: 0, blend: :normal, &block)
       unit(opacity)
+      choose(blend, BLENDS)
       nums(blur)
       saved = [@canvas, @layer, @local, @base]
       base = Matrix.multiply(@base, @local)
-      group = Group.new(opacity: opacity == 1 ? nil : opacity, blur: blur)
+      group = Group.new(opacity: opacity == 1 ? nil : opacity, blur: blur, blend: blend == :normal ? nil : blend)
       @canvas.children << group
       @canvas = group
       start_layer(group, base)

@@ -44,3 +44,20 @@ vector :cobbles, 256, 256, tile: true, meta: { walkable: true, footstep: "stone"
     end
   end
 end
+
+# Barn boards: grain gives each plank its own texture, and multiply keeps it visible under the shading.
+vector :planks, 256, 256, tile: true do
+  4.times do |i|
+    board = mix("#a4683c", "#8a5230", [0.2, 0.9, 0, 0.6][i])
+    layer do
+      rect 0, i * 64, 256, 64, board
+      grain darken(board, 0.45), size: [80, 3], amount: 0.42, contrast: 5, seed: i
+      grain lighten(board, 0.25), size: [110, 2], amount: 0.35, contrast: 4, seed: i + 10
+    end
+    layer(blend: :multiply) { rect 0, i * 64, 256, 64, linear("#ffffff", "#ffffff", "#b89a80", dir: :down) }
+    rect 0, i * 64 + 61, 256, 3, "#2c170c"
+    joint = [40, 168, 96, 220][i]
+    rect joint, i * 64, 3, 62, "#2c170c"
+    [joint - 9, joint + 12].product([14, 46]).each { |x, y| circle x, i * 64 + y, 2.5, "#3a2317" }
+  end
+end

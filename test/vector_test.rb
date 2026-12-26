@@ -113,6 +113,84 @@ class VectorTest < Minitest::Test
     assert_operator right[2], :>, 220
   end
 
+  def test_grain_textures_only_the_shapes
+    pixel = at("rect 20, 20, 60, 60, :a; grain :b, size: 3, contrast: 20")
+    inside = (22..77).to_a.product((22..77).to_a).map { |x, y| pixel[x, y] }.tally
+    assert_operator inside["a"], :>, 300
+    assert_operator inside["b"], :>, 300
+    assert_equal ".", pixel[10, 50]
+    assert_match(/no filled shapes/, warnings("grain :b"))
+    assert_match(/fraction 0..1/, error("rect 0, 0, 9, 9, :a; grain :b, amount: 2"))
+  end
+
+  def test_grain_amount_and_size
+    share = ->(amount) { image = at("rect 0, 0, 100, 100, :a; grain :b, size: 2, contrast: 20, amount: #{amount}"); (0...2500).count { image[_1 % 50, _1 / 50] == "b" } }
+    few, half, most = [0.2, 0.5, 0.8].map(&share)
+    assert_operator few, :<, half
+    assert_operator half, :<, most
+    # Wide specks: neighbors across match more often than neighbors down
+    image = at("rect 0, 0, 100, 100, :a; grain :b, size: [40, 2], contrast: 20")
+    spots = (0..98).to_a.product((0..98).to_a)
+    across = spots.count { |x, y| image[x, y] == image[x + 1, y] }
+    down = spots.count { |x, y| image[x, y] == image[x, y + 1] }
+    assert_operator across, :>, down
+  end
+
+  def test_grain_is_seamless_on_tiles
+    canvas = script("vector(:t, 128, 128, tile: true) { rect 0, 0, 128, 128, :a; grain :b, size: [20, 6], contrast: 3 }").sprites[:t].frames[0].canvas
+    image = ChunkyPNG::Image.from_blob(Eggtempera::Raster.frame(canvas, 128, 128, 1, true))
+    red = ->(x, y) { ChunkyPNG::Color.r(image[x, y]) }
+    step = ->(pairs) { pairs.sum { |a, b| (red[*a] - red[*b]).abs }.fdiv(pairs.size) }
+    all = (0..127).to_a
+    { across: [step[all.map { [[127, _1], [0, _1]] }], step[all.map { [[63, _1], [64, _1]] }]],
+      down: [step[all.map { [[_1, 127], [_1, 0]] }], step[all.map { [[_1, 63], [_1, 64]] }]] }.each do |way, (seam, middle)|
+      assert_operator seam, :<, middle * 2 + 4, way
+    end
+  end
+
+  # Fading noise across a tile's edges must not wash out its specks there.
+  def test_grain_is_even_across_tiles
+    [0.3, 0.5, 0.7].each do |amount|
+      blue = tile_blues("rect 0, 0, 256, 256, :a; grain :b, size: 4, contrast: 10, amount: #{amount}")
+      parts = { left: [0...64, 64...256], top: [64...256, 0...64], middle: [64...256, 64...256] }.transform_values do |xs, ys|
+        values = ys.flat_map { |y| blue[y][xs] }
+        mean = values.sum.fdiv(values.size)
+        [mean, Math.sqrt(values.sum { (_1 - mean)**2 }.fdiv(values.size))]
+      end
+      %i[left top].each do |side|
+        parts[side].zip(parts[:middle]).each { |edge, middle| assert_in_delta middle, edge, 14, "#{side}, amount #{amount}" }
+      end
+    end
+  end
+
+  def test_blurred_grain_has_no_seams
+    blue = tile_blues("rect 0, 0, 256, 256, :a; layer(blur: 6) { rect 0, 0, 256, 256, :a; grain :b, size: 3, contrast: 4, amount: 0.6 }")
+    mean = ->(values) { values.sum.fdiv(values.size) }
+    middle = mean[blue[64...192].flat_map { _1[64...192] }]
+    { top: blue[0], bottom: blue[-1], left: blue.map(&:first), right: blue.map(&:last) }.each do |side, line|
+      assert_in_delta middle, mean[line], 12, side
+    end
+  end
+
+  # Rows of blue values of a 256 px tile.
+  def tile_blues(body)
+    canvas = script("vector(:t, 256, 256, tile: true) { #{body} }").sprites[:t].frames[0].canvas
+    ChunkyPNG::Image.from_blob(Eggtempera::Raster.frame(canvas, 256, 256, 1, true)).pixels.map { ChunkyPNG::Color.b(_1) }.each_slice(256).to_a
+  end
+
+  def test_grain_color_follows_variants
+    s = script("vector(:v, 9, 9) { rect 0, 0, 9, 9, :a; grain :c }\nvariant :w, of: :v, recolor: { c: :b }")
+    assert_includes s.sprites[:w].frames[0].canvas.colors.keys, 0x0000ffff
+  end
+
+  def test_layers_blend
+    { multiply: "#000000", screen: "#ffff00", normal: "c" }.each do |mode, want|
+      pixel = at("rect 0, 0, 100, 100, :a; layer(blend: :#{mode}) { rect 0, 0, 50, 100, :c }")
+      assert_equal [want, "a"], [pixel[25, 50].sub(/\A(#\h{6})ff\z/, '\1'), pixel[75, 50]], mode
+    end
+    assert_match(/:multiply/, error("layer(blend: :burn) { }"))
+  end
+
   def test_transparent_stops_fade_without_darkening
     # Halfway to clear, a color is half see-through and still itself.
     [":clear", "'#ff000000'", "'#00ff0000'", "alpha(:a, 0)"].each do |clear|
