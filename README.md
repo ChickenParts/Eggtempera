@@ -1,8 +1,8 @@
 # Eggtempera
 
 A Ruby DSL that lets agents draw game assets: high-resolution vector art (SVG, and PNG at any density) and pixel art.
-Both get animations, palette swaps and sprite sheets. No gem dependencies; PNGs of vectors need `rsvg-convert`
-(`librsvg2-bin` on Debian and Ubuntu).
+Both get animations, palette swaps and sprite sheets. No gem dependencies; PNGs of vectors, and text in your own fonts,
+need `rsvg-convert` (`librsvg2-bin` on Debian and Ubuntu).
 
 ```
 exe/tempera render examples/vector/items.rb -o out --density 1,2

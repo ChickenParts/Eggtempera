@@ -4,7 +4,7 @@ module Eggtempera
   # `self` inside a vector block. Same vocabulary as Painter where it makes sense,
   # but coordinates are fractional and everything becomes SVG.
   class VectorPainter < Drawing
-    VALUES = (superclass::VALUES + %i[linear radial polar]).freeze
+    VALUES = (superclass::VALUES + %i[linear radial polar text_width]).freeze
     SIDES = Painter::SIDES
     BLENDS = %i[normal multiply screen overlay soft_light].freeze
     WHOLE = { cx: 0.5, cy: 0.5, r: 0.5 }.freeze
@@ -98,7 +98,11 @@ module Eggtempera
          def text(x, y, string, color, size: 32, font: "sans-serif", align: :left, bold: false)
            nums(x, y)
            positive(size)
-           anchor = { left: "start", center: "middle", right: "end" }[choose(align, %i[left center right])]
+           choose(align, %i[left center right])
+           return letters(x, y, string, color, size, font, align, bold) if font.is_a?(Symbol)
+
+           fail!("text: for the font you loaded, write font: #{font.to_sym.inspect}") if script.fonts.key?(font.to_s.to_sym)
+           anchor = { left: "start", center: "middle", right: "end" }[align]
            string.to_s.lines(chomp: true).each_with_index do |row, i|
              add(:text, { x: x, y: y + i * size * 1.2, "font-size": size, "font-family": font, "text-anchor": anchor,
                           "font-weight": bold ? "bold" : nil }, fill: paint(color), text: row)
@@ -272,6 +276,12 @@ module Eggtempera
       [(cx + r * Math.sin(a)).round(6), (cy - r * Math.cos(a)).round(6)]
     end
 
+    # Width of text in a font from `font`, for sizing things to fit it. The longest line counts.
+    def text_width(string, size: 32, font: nil)
+      fail!("text_width: size must be a number above 0, got #{size.inspect}") unless size.is_a?(Numeric) && size.positive?
+      rows(string, font, "text_width").map { _1.width * size.fdiv(Typeface::EM) }.max.to_f.round(3)
+    end
+
     private
 
     def blank = Group.new
@@ -355,14 +365,16 @@ module Eggtempera
              end
       # Absolute straight and bezier segments map point by point; anything else uses the traced points.
       data = straight(leaf.points) + (leaf.fill ? "Z" : "") if data.match?(/[^MLQCZ\d\s.,+-]/)
-      moved = data.gsub(/(#{Path::NUMBER})[\s,]*(#{Path::NUMBER})/) { "#{xy(*Matrix.apply(m, $1.to_f, $2.to_f))} " }
       leaf.dup.tap do |l|
         l.tag = :path
-        l.attrs = { d: moved }
+        l.attrs = { d: moved(data, m) }
         l.width = leaf.width * Matrix.zoom(m)
         l.points = leaf.points.map { Matrix.apply(m, *_1) }
       end
     end
+
+    # Path data made only of points (M L C Q Z), with a matrix applied.
+    def moved(data, m) = data.gsub(Typeface::PAIR) { "#{xy(*Matrix.apply(m, $1.to_f, $2.to_f))} " }
 
     def rounded_box(x, y, w, h, rx, ry)
       ex = rx * 0.447715
@@ -380,6 +392,32 @@ module Eggtempera
     def add(tag, attrs, fill: nil, stroke: nil, width: 0, points: nil, text: nil)
       @canvas.children << Leaf.new(tag: tag, attrs: attrs, fill: fill, stroke: stroke, width: width, points: points,
                                    text: text, site: "#{trace}: #{calls.last.name}", bleed: @bleed)
+    end
+
+    # Text as ordinary shapes.
+    def letters(x, y, string, color, size, font, align, bold)
+      fail!("text: bold: only works with installed fonts. Load the bold file as its own `font`") if bold
+      zoom = size.fdiv(Typeface::EM)
+      rows(string, font, "text").each_with_index do |row, i|
+        next if row.points.empty?
+
+        left = x - row.width * zoom * { left: 0, center: 0.5, right: 1 }[align]
+        place = [zoom, 0, 0, zoom, left, y + i * size * 1.2]
+        add(:path, { d: moved(row.data, place) }, fill: paint(color), points: row.points.map { Matrix.apply(place, *_1) })
+      end
+    end
+
+    def rows(string, font, verb)
+      face = script.fonts[font] || fail!("#{verb}: unknown font #{font.inspect}.#{Eggtempera.suggest(font, script.fonts.keys)} " \
+                                         "Load it at the top of the script: font :title, \"title.ttf\"")
+      string = string.to_s.encode("UTF-8")
+      lacks = face.missing(string)
+      fail!("#{verb}: font #{font.inspect} has no #{lacks.map(&:inspect).join(' ')}") if lacks.any?
+      string.lines(chomp: true).map { face.row(_1) }
+    rescue EncodingError, ArgumentError
+      fail!("#{verb}: the string is not valid text")
+    rescue Error => e
+      e.site ? raise : fail!("#{verb}: #{e.message}")
     end
 
     def shape(tag, attrs, points, color, border, width)

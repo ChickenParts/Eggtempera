@@ -7,13 +7,14 @@ module Eggtempera
   class Script
     include Verbs
 
-    attr_reader :path, :scale, :derived, :colors, :parts, :sprites, :sheets
+    attr_reader :path, :scale, :derived, :colors, :parts, :fonts, :sprites, :sheets
 
     def initialize(path)
       @path = path
       @colors = {}
       @derived = {}
       @parts = {}
+      @fonts = {}
       @sprites = {}
       @sheets = {}
       @notes = []
@@ -45,6 +46,19 @@ module Eggtempera
     verb "px_per_unit number", def px_per_unit(number)
       fail!("px_per_unit is already set to #{scale}. Give a drawing its own with `px_per_unit:`") if scale
       @scale = check_scale(number)
+    end
+
+    verb "font :name, \"file.ttf\"", def font(name, file)
+      fail!("font: name must be a symbol like :title, got #{name.inspect}") unless name.is_a?(Symbol)
+      fail!("font: #{name.inspect} is already defined") if fonts.key?(name)
+      # Next to the script, wherever it is run from.
+      full = File.expand_path(file.to_s, path == "(stdin)" ? Dir.pwd : File.dirname(path))
+      fail!("font: no file at #{full}") unless File.file?(full)
+      @fonts[name] = begin
+        Typeface.new(full)
+      rescue Error => e
+        fail!("font: #{file} #{e.message}")
+      end
     end
 
     verb "sprite(name, width, height, origin: [w/2, h/2], fps: 8, px_per_unit: nil, meta: {}) { ... }",

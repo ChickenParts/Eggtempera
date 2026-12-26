@@ -29,7 +29,7 @@ tempera show guy.rb blob_guy                 # print the SVG (pixel sprites prin
 
 Pass `-` as the file to read stdin. `--json` prints a summary for machines. Exit code is 1 on errors, and with
 `--strict` also on warnings. `--scale N` sets the preview zoom. Previews have rulers; tiles also get a 3x3 repeat view.
-PNGs of vectors need `rsvg-convert`; without it you get SVG only.
+PNGs of vectors, and font files, need `rsvg-convert`; without it you get SVG only.
 
 ## Rules
 
@@ -47,6 +47,7 @@ PNGs of vectors need `rsvg-convert`; without it you get SVG only.
 | `palette :builtin   or   palette name: "#rrggbb", ...` | Builtins below. Repeated calls merge. |
 | `ramp :name, "#rrggbb"` | Hue-shifted `:name_dark`, `:name`, `:name_light`. |
 | `px_per_unit number` | World scale for the whole script, e.g. pixels per meter. Written to the metadata; drawing is unaffected. |
+| `font :name, "file.ttf"` | Loads a `.ttf` or `.otf`, looked up next to the script, for vector `text`. |
 | `sprite(name, width, height, origin: [w/2, h/2], fps: 8, px_per_unit: nil, meta: {}) { ... }` | Pixel art. `origin` is exported as the pivot. `px_per_unit:` overrides the script's. `meta:` is your own data: numbers, strings, true/false. |
 | `vector(name, width, height, origin: [w/2, h/2], fps: 8, tile: false, px_per_unit: nil, meta: {}) { ... }` | High-resolution drawing, exported as SVG and PNG. `tile: true` makes it seamless: shapes, passes and shadows wrap around the edges, and the pivot is (0, 0) unless given. |
 | `tile(name, size, fps: 8, px_per_unit: nil, meta: {}) { ... }` | Pixel art. All drawing, `outline` and `rim` included, wraps around the edges, so it is seamless. Pivot is (0, 0). |
@@ -87,7 +88,7 @@ Coordinates can be fractions. Angles are degrees, clockwise, and 0 points up for
 | `polyline [[x, y], ...], color, width: 2` | |
 | `curve [[x, y], ...], color, width: 2` | Smooth stroke through the points. |
 | `arc cx, cy, r, from, to, color, width: 2` | |
-| `text x, y, string, color, size: 32, font: "sans-serif", align: :left, bold: false` | `y` is the first baseline; `"\n"` starts a new line. Uses installed fonts, so it can differ between machines and is not checked for overflow. |
+| `text x, y, string, color, size: 32, font: "sans-serif", align: :left, bold: false` | `y` is the first baseline; `"\n"` starts a new line. **Use `font: :name`** from a loaded `font`: letters become shapes, so they look the same everywhere, are checked for overflow, and a missing character is an error. A string like `"sans-serif"` uses installed fonts: it can differ between machines and is not checked. `bold:` is for those only. |
 
 A color can also be a gradient: `linear(:a, :b, ..., dir: :down)` (`:up :left :right` or degrees, 0 = right) or
 `radial(:center, :edge, at: [0.5, 0.5], r: 0.5)`, both relative to the shape's own box.
@@ -116,6 +117,7 @@ A color can also be a gradient: `linear(:a, :b, ..., dir: :down)` (`:up :left :r
   the light fixed, put the `layer` outside and transform only the shapes within it.
 
 Also: `polar(cx, cy, r, degrees)` gives an `[x, y]`, handy for spikes, petals and gears.
+`text_width(string, size: 32, font: :name)` is the width of text in a loaded font, spaces included, for buttons and labels that fit.
 
 **Recipe:** build each part (body, hat, sword) in its own `layer`: base shape, `rim` dark, `rim` light, details with
 `inside`. Wrap them in one outer `layer` ending in `outline`, then `shadow`. Faces and glints go on last.
@@ -189,7 +191,7 @@ These look at what is already drawn. They ignore `at` and `mirror`, except `floo
 
 Everywhere: `width`, `height`, `rand`, `wave(t, amount = 1, phase: 0)` (a smooth loop: 0, amount, 0, -amount; whole pixels in
 pixel drawings), and colors: `lighten(color, 0.2)`, `darken(color, 0.2)`, `mix(a, b, 0.5)`, `alpha(color, 0.5)`.
-Pixel only: `text_width(string)`.
+`text_width(string)` works in both, but vector drawings need `font:` too.
 
 ## Output
 
