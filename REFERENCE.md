@@ -47,6 +47,7 @@ PNGs of vectors, and font files, need `rsvg-convert`; without it you get SVG onl
 | `palette :builtin   or   palette name: "#rrggbb", ...` | Builtins below. Repeated calls merge. |
 | `ramp :name, "#rrggbb"` | Hue-shifted `:name_dark`, `:name`, `:name_light`. |
 | `px_per_unit number` | World scale for the whole script, e.g. pixels per meter. Written to the metadata; drawing is unaffected. |
+| `use "file.rb"` | Runs another script first, looked up next to this one: share palettes, parts and constants between scripts. Each file runs once. |
 | `font :name, "file.ttf"` | Loads a `.ttf` or `.otf`, looked up next to the script, for vector `text`. |
 | `sprite(name, width, height, origin: [w/2, h/2], fps: 8, px_per_unit: nil, meta: {}) { ... }` | Pixel art. `origin` is exported as the pivot. `px_per_unit:` overrides the script's. `meta:` is your own data: numbers, strings, true/false. |
 | `vector(name, width, height, origin: [w/2, h/2], fps: 8, tile: false, px_per_unit: nil, meta: {}) { ... }` | High-resolution drawing, exported as SVG and PNG. `tile: true` makes it seamless: shapes, passes and shadows wrap around the edges, and the pivot is (0, 0) unless given. |

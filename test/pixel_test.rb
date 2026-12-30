@@ -172,6 +172,24 @@ class PixelTest < Minitest::Test
     Eggtempera::Color::BUILTIN.each { |name, colors| assert_includes reference, "`:#{name}`: #{colors.keys.join(' ')}" }
   end
 
+  def test_use_shares_a_file
+    Dir.mktmpdir do |dir|
+      Dir.mkdir("#{dir}/lib")
+      File.write("#{dir}/lib/base.rb", "use 'colors.rb'\nSIDE = 4\npart(:box) { |c| rect 0, 0, SIDE, SIDE, c }\npart(:bad) { rect 0 }")
+      File.write("#{dir}/lib/colors.rb", "use '../main.rb'\npalette a: '#f00'")
+      main = "#{dir}/main.rb"
+      load = ->(body) { File.write(main, "use 'lib/base.rb'\nuse 'lib/base.rb'\n#{body}") && Eggtempera.load(main) }
+      assert_equal [0xff0000ff], load.("sprite(:s, SIDE, 4) { box :a }").sprites[:s].frames[0].canvas.px.uniq
+      message = ->(body) { assert_raises(Eggtempera::Error) { load.(body) }.message }
+      assert_match(%r{lib/base\.rb:4.*main\.rb:3}, message.("sprite(:s, 4, 4) { bad }"))
+      assert_match(/main\.rb:3: use: no file at .*nope\.rb/, message.("use 'nope.rb'"))
+      File.write("#{dir}/oops.rb", "\n1 / 0")
+      assert_match(/oops\.rb:2: ZeroDivisionError/, message.("use 'oops.rb'"))
+      File.write("#{dir}/oops.rb", "sprite(")
+      assert_match(/SyntaxError/, message.("use 'oops.rb'"))
+    end
+  end
+
   def test_reference_example_runs
     source = File.read("#{ROOT}/REFERENCE.md")[/```ruby\n(.*?)```/m, 1]
     assert_empty Eggtempera.load("ref.rb", source: source).warnings

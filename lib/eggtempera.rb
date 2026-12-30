@@ -2,7 +2,7 @@
 
 # Eggtempera: a drawing DSL for agents making game assets, in vectors or pixels.
 module Eggtempera
-  VERSION = "0.3.0"
+  VERSION = "0.4.0"
 
   # A mistake in a script. Messages say where it happened and how to fix it.
   class Error < StandardError

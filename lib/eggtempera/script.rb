@@ -8,10 +8,12 @@ module Eggtempera
   class Script
     include Verbs
 
-    attr_reader :path, :scale, :derived, :colors, :parts, :fonts, :sprites, :sheets
+    # files: this script and all it uses; errors are reported in the one that has the mistake.
+    attr_reader :path, :files, :scale, :derived, :colors, :parts, :fonts, :sprites, :sheets
 
     def initialize(path)
       @path = path
+      @files = [path]
       @colors = {}
       @derived = {}
       @parts = {}
@@ -54,12 +56,29 @@ module Eggtempera
       fail!("font: #{name.inspect} is already defined") if fonts.key?(name)
       fail!("font: #{name.inspect} is a built-in pixel font, pick another name") if Font::SIZES.key?(name)
       # Next to the script, wherever it is run from.
-      full = File.expand_path(file.to_s, path == "(stdin)" ? Dir.pwd : File.dirname(path))
+      full = beside(file)
       fail!("font: no file at #{full}") unless File.file?(full)
       @fonts[name] = begin
         Typeface.new(full)
       rescue Error => e
         fail!("font: #{file} #{e.message}")
+      end
+    end
+
+    verb "use \"file.rb\"", def use(file)
+      # Next to the script that asks, wherever it is run from.
+      full = beside(file)
+      return if files.any? { File.expand_path(_1) == full }
+
+      fail!("use: no file at #{full}") unless File.file?(full)
+      files << full
+      begin
+        stage.instance_eval(File.read(full), full, 1)
+      rescue Error
+        raise
+      rescue SyntaxError, StandardError => e
+        line = e.backtrace_locations&.find { files.include?(_1.path) }
+        raise Error.new("#{e.class}: #{e.message}", site: line ? "#{line.path}:#{line.lineno}" : site)
       end
     end
 
@@ -182,6 +201,11 @@ module Eggtempera
     private
 
     def script = self
+
+    def beside(file)
+      asker = caller_locations.map(&:path).find { files.include?(_1) }
+      File.expand_path(file.to_s, asker.nil? || asker == "(stdin)" ? Dir.pwd : File.dirname(asker))
+    end
 
     def build(name, width, height, origin, fps, tile, own_scale, meta, painter = Painter, limit = 1024, &block)
       claim(name)

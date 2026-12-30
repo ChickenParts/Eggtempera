@@ -86,7 +86,7 @@ module Eggtempera
     def finish_call(_call) = nil
 
     def site
-      loc = caller_locations.find { _1.path == script.path }
+      loc = caller_locations.find { script.files.include?(_1.path) }
       loc && "#{loc.path}:#{loc.lineno}"
     end
 
