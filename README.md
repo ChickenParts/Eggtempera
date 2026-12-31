@@ -5,10 +5,13 @@ Both get animations, palette swaps and sprite sheets. No gem dependencies; PNGs 
 need `rsvg-convert` (`librsvg2-bin` on Debian and Ubuntu).
 
 ```
-exe/tempera render examples/vector/items.rb -o out --density 1,2
-exe/tempera docs        # the full DSL reference, REFERENCE.md
-rake                 # tests
+gem install eggtempera
+tempera docs                                 # the full DSL reference, REFERENCE.md
+tempera render guy.rb -o out --density 1,2   # draw a script and preview it
 ```
+
+Needs Ruby 3.2 or newer. Source, issues and [example scripts](https://github.com/ChickenParts/Eggtempera/tree/metachicken/examples)
+are on GitHub: <https://github.com/ChickenParts/Eggtempera>.
 
 What makes it suit agents:
 
@@ -23,6 +26,14 @@ What makes it suit agents:
 Scripts are ordinary Ruby and are **not sandboxed**. Run untrusted ones in a container.
 
 To set an agent up, tell it: "Run `tempera docs`, write a script, render it, and look at the preview before finishing."
+
+## Development
+
+```
+bundle install
+bundle exec rake                                    # tests
+exe/tempera render examples/vector/items.rb -o out  # run from a checkout
+```
 
 ## License
 
